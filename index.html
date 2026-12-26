@@ -11,25 +11,19 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="apple-touch-icon" href="assets/AMAN-S-Logo.jpg">
 
-  <!-- Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
-    rel="stylesheet">
-
-  <!-- Styles -->
-  <!-- Premium Web Fonts -->
+  <!-- Fonts (Combined into single request) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;600;700;800&display=swap"
     rel="stylesheet">
 
-  <link rel="stylesheet" href="styles.css?v=fullscreen_fix_v4" />
+  <!-- Styles -->
+  <link rel="stylesheet" href="styles.css?v=perf_v7" />
 
   <!-- Swiper JS & CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css" />
-  <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js" defer></script>
   <style>
     /* Fullscreen Slider Adjustments */
     .mob-dash-swiper {
@@ -139,29 +133,23 @@
     }
   </style>
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
 
-  <!-- Libraries -->
-  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"
-    referrerpolicy="no-referrer"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
-  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/translation.js"></script>
-  <script src="config.local.js"></script>
+  <!-- Core Libraries (XLSX, jsPDF, QRCode, Html5Qrcode dimuat on-demand via js/utils.js agar ringan) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="js/translation.js?v=perf_v2" defer></script>
+  <script src="config.local.js" defer></script>
   <script>
     // Bersihkan sesi lama yang tidak aman
     localStorage.removeItem('SA_SESSION');
 
-    // Cek Sesi Supabase
+    // Cek Sesi Supabase (reuse single client instance)
     document.addEventListener("DOMContentLoaded", async () => {
       const url = window.SA_SUPABASE_URL || window.SUPABASE_URL;
       const key = window.SA_SUPABASE_ANON || window.SUPABASE_KEY;
       if (url && key && window.supabase) {
-        const sbClient = window.supabase.createClient(url, key, { auth: { storage: window.sessionStorage } });
+        const sbClient = window.sb || window.supabase.createClient(url, key, { auth: { storage: window.sessionStorage } });
+        window.sb = sbClient;
         const { data: { session }, error } = await sbClient.auth.getSession();
         if (error || !session) {
           if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
@@ -242,7 +230,7 @@
 
     <nav class="nav">
       <button class="navlink active" data-route="dashboard">📊 <span data-i18n="nav_dashboard">Dasbor</span></button>
-      <button class="navlink" data-route="scan" onclick="window.location.href='scan.html'">🔎 <span data-i18n="nav_scan">Scan
+      <button class="navlink" data-route="scan">🔎 <span data-i18n="nav_scan">Scan
           Barcode</span></button>
       <button class="navlink" data-route="employees">👥 <span data-i18n="nav_employees">Database
           Karyawan</span></button>
@@ -312,7 +300,7 @@
                   if (el) el.textContent = text;
                 }
                 updateGreeting();
-                setInterval(updateGreeting, 60000); // Check every minute
+                setInterval(() => { if (!document.hidden) updateGreeting(); }, 60000); // Check every minute
               })();
             </script>
           </div>
@@ -983,315 +971,58 @@
       </div>
     </section>
 
-    <!-- SCAN -->
-    <section class="route hidden" id="route-scan">
-      <!-- === MOBILE SCAN VIEW === -->
-      <div id="mobScanView" class="mobile-only">
-        <!-- 1. Header Lengkung -->
-        <div class="mob-scan-header">
-          <div class="logo-area">
-            <img src="assets/AMAN-S-Logo.jpg" alt="Logo" style="border-radius:12px;">
-            <div class="title-area">
-              <h2 style="font-weight:800; font-size:1.1rem;">AMAN-S APP</h2>
-              <p>PLN Nusantara Power Services</p>
-            </div>
-          </div>
-          <div style="text-align:right; color:#fff;">
-            <div style="font-size:0.8rem; opacity:0.8;">Jam</div>
-            <div class="header-clock" style="font-size:1.2rem; font-weight:700;" id="liveClockMob">--:--</div>
-            <script>
-              (function () {
-                function updateC() {
-                  var el = document.getElementById('liveClockMob');
-                  if (el) el.innerText = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':');
-                }
-                setInterval(updateC, 1000);
-                updateC();
-              })();
-            </script>
-          </div>
-        </div>
-
-        <!-- 2. Overlap Stats -->
-        <!-- 2. Overlap Stats -->
-        <!-- Stats Removed to avoid ID conflict with Dashboard -->
-        <div style="margin-bottom: 20px;"></div>
-
-        <!-- 3. Action Area -->
-        <div class="mob-action-area">
-          <button id="btnCamToggleMob" type="button" onclick="toggleCamera()">
-            📸 Buka Kamera
-          </button>
-          <!-- Hidden Reader for Mobile -->
-          <div id="readerMob" class="hidden"
-            style="width:100%; min-height:300px; background:#000; border-radius:12px; overflow:hidden; border:2px solid var(--primary-500); margin-bottom:12px;">
-          </div>
-
-          <div style="display:flex; gap:8px;">
-            <input type="text" id="mobScanInput" placeholder="Ketik NID/Nama..." autocomplete="off"
-              style="flex:1; padding:14px; border:1px solid #e2e8f0; border-radius:12px; font-size:1rem; text-align:center;">
-            <button id="btnMobSubmit" aria-label="Kirim"
-              style="padding:0 16px; background:var(--primary-600); color:#fff; border:none; border-radius:12px; display:flex; align-items:center; justify-content:center;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="22" y1="2" x2="11" y2="13"></line>
-                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <!-- 4. Recent Scans Feed -->
-        <div class="mob-feed-title">
-          <span>Riwayat Terbaru</span>
-          <span style="font-size:0.8rem; color:#64748b; font-weight:400;">Hari ini</span>
-        </div>
-        <div id="mobScanFeed">
-          <!-- Items injected by JS -->
-        </div>
-      </div>
-
-      <!-- === DESKTOP SCAN VIEW === -->
-      <div id="deskScanView" class="desktop-only">
-        <!-- MODERN HEADER (Scan Version) -->
-        <div class="header-modern">
-          <!-- Logo Kiri -->
-          <div class="header-logo">
-            <img src="assets/LOGO PLN NP SERVICES - FIN.png" alt="PLN Nusantara Power Services"
-              onerror="this.onerror=null; this.src='assets/LOGO PLN NP SERVICES - FIN.svg';">
-          </div>
-
-          <!-- Teks Tengah -->
-          <div class="header-content">
-            <h1 class="header-title" data-i18n="scan_title_main">SELAMAT DATANG DI PT PLN NUSANTARA POWER SERVICES
-              LINGKUP PLTU AMPANA ⚡</h1>
-            <div class="header-subtitle">
-              <div class="marquee-wrap">
-                <div class="marquee-content" data-i18n="dash_welcome_sub">
-                  UTAMAKAN KESELAMATAN DAN KESEHATAN KERJA • PASTIKAN SUDAH SCAN PULANG SEBELUM MENINGGALKAN AREA
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Kanan: Jam & Button -->
-          <div class="header-right">
-            <div class="header-clock" id="liveClockScan">--:--</div>
-            <button id="btnDownloadScan" class="header-btn" style="background: var(--primary-600); color: #fff; margin-right: 8px; border-color: var(--primary-500);" onclick="downloadTodayScanReport()" data-i18n="btn_download_today">📥 Unduh Hari Ini</button>
-            <button id="btnFull" class="header-btn" data-i18n="btn_fullscreen">⛶ Layar Penuh</button>
-          </div>
-        </div>
-
-        <!-- Stat Cards in Scan Page (Clone of Dashboard) -->
-        <div class="grid-4" style="padding: 0 1rem; margin-top: 1rem;">
-          <!-- Blue: Total Karyawan -->
-          <div class="card-solid stat-blue" data-hover-card="interactive"
-            data-tooltip="Total semua karyawan yang terdaftar dalam database."
-            onclick="alert('Total Karyawan: ' + (employees?.length || 0))">
-            <div class="pills">
-              <span class="pill">Today</span>
-              <span class="pill">Active</span>
-            </div>
-            <div class="lbl" data-i18n="stat_total_emp">Total Karyawan</div>
-            <div class="val" id="statTotalEmpScan">0</div>
-          </div>
-
-          <!-- Orange: Active On-Site (Scan Page) -->
-          <div class="card-solid stat-orange" data-hover-card="interactive"
-            data-tooltip="Estimasi jumlah karyawan yang saat ini berada di lokasi (Masuk - Pulang)."
-            onclick="showStatDetail('active_site')">
-            <div class="pills">
-              <span class="pill">Live</span>
-            </div>
-            <div class="lbl">Active On-Site</div>
-            <div class="val" id="statScan24hScan">0</div>
-          </div>
-
-          <!-- Cyan: On-time -->
-          <div class="card-solid stat-cyan" data-hover-card="interactive"
-            data-tooltip="Karyawan yang melakukan scan MASUK tepat waktu hari ini." onclick="showStatDetail('ontime')">
-            <div class="pills">
-              <span class="pill">Daily</span>
-            </div>
-            <div class="lbl" data-i18n="stat_ontime">On-time</div>
-            <div class="val" id="statOnTimeScan">0</div>
-          </div>
-
-          <!-- Green: Terlambat -->
-          <div class="card-solid stat-green" data-hover-card="interactive"
-            data-tooltip="Karyawan yang terlambat melakukan scan MASUK hari ini." onclick="showStatDetail('late')">
-            <div class="pills">
-              <span class="pill">Alert</span>
-            </div>
-            <div class="lbl" data-i18n="stat_late">Terlambat</div>
-            <div class="val" id="statLateScan">0</div>
-          </div>
-        </div>
-
-        <div class="scan-ui">
-          <div class="scan-hero">
-            <!-- Kiri -->
-            <div class="scan-hero-left">
-              <div class="scan-hello"></div>
-              <!-- title actions removed -->
-
-              <!-- CAMERA SCAN SECTION -->
-              <div id="cameraSection" style="margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px;">
-                <button id="btnCamToggle" class="btn light"
-                  style="width:100%; display:flex; align-items:center; justify-content:center; gap:8px;">
-                  📷 <span id="btnCamText">Buka Kamera</span>
-                </button>
-                <div id="reader"
-                  style="width: 100%; display:none; border-radius:12px; overflow:hidden; border:2px solid var(--primary-300);">
-                </div>
-              </div>
-
-              <!-- Input Scan -->
-              <input id="scanInput" class="scan-input light" placeholder="Klik di sini lalu scan…" autocomplete="off"
-                autocapitalize="off" spellcheck="false" inputmode="none" data-i18n="scan_placeholder" />
-
-              <!-- Break Mode Buttons -->
-              <div class="break-controls" style="display:flex; gap:10px; margin-top:10px; justify-content:center;">
-                <button id="btnBreakOut" class="btn warning" style="min-width:120px;">☕ Izin Keluar</button>
-                <button id="btnBreakIn" class="btn primary" style="min-width:120px;">🔙 Kembali</button>
-                <button id="btnBreakCancel" class="btn" style="min-width:100px; display:none;">❌ Batal</button>
-              </div>
-              <div id="breakModeIndicator" class="hidden"
-                style="margin-top:8px; text-align:center; font-weight:bold; color:var(--orange-600);">
-                Mode: <span id="breakModeText">ISTIRAHAT</span>
-              </div>
-
-              <div class="hint light marquee-wrap" style="max-width: 600px; margin-top: 10px;">
-                <div class="marquee-content" data-i18n="scan_hint">Utamakan Keselamatan dan Kesehatan Kerja.</div>
-              </div>
-
-              <!-- Company Presence (Scan Version) -->
-              <!-- Company Presence (Scan Version) -->
-              <!-- Company Presence (Scan Version) -->
-              <div class="card" id="companyPresenceCardScan"
-                style="margin-top: 16px; border:none; box-shadow:none; padding:0;">
-                <div class="live-row" style="margin:2px 0 16px">
-                  <b data-i18n="company_live_stats" style="font-size: 1.05rem;">STATISTIK KEHADIRAN LANGSUNG</b>
-                </div>
-
-                <div id="companyPresenceGridScan" class="company-grid"
-                  style="grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));"></div>
-              </div>
-
-              <!-- Shift & Overtime Panel Row -->
-              <div class="row-panels" style="display:flex; gap:10px; margin-top:10px;">
-                <!-- Shift Panel (Scan Version) -->
-                <div id="activeShiftsScan" style="flex:1; display:flex; flex-wrap:wrap; gap:8px;"></div>
-
-                <!-- Overtime Panel -->
-                <div id="overtimePanelScan" class="card-light" onclick="showOvertimeList()"
-                  title="Klik untuk melihat detail"
-                  style="display:none; flex:0 1 auto; min-width:140px; border-color:var(--danger-200); background:var(--danger-50); padding: 8px 12px; align-items:center; justify-content:space-between; flex-direction:row; gap:12px; cursor:pointer; transition: background 0.2s;">
-                  <div>
-                    <div class="card-title-light"
-                      style="color:var(--danger-700); margin-bottom:2px; font-size: 0.95rem; font-weight:800;">Overtime
-                    </div>
-                    <div class="muted" style="font-size:0.8rem">Melewati jam pulang</div>
-                  </div>
-                  <div id="overtimeCount" style="font-size:1.5rem; font-weight:700; color:var(--danger-600)">0</div>
-                </div>
-              </div>
-
-              <!-- STATISTIK KEHADIRAN (REALTIME) -->
-              <!-- STATISTIK REMOVED -->
-
-              <!-- Tabel 5 scan terbaru hari ini (MOVED HERE) -->
-              <div class="scan-table card-light" style="margin-top:2px;">
-                <div class="card-title-light" data-i18n="scan_history_title">Riwayat Scan (5 terbaru hari ini)</div>
-                <div class="table-wrap light">
-                  <table class="table light" id="tableScan" style="font-size: 0.85rem;">
-                    <thead>
-                      <tr>
-                        <th data-i18n="table_time">Waktu</th>
-                        <th data-i18n="table_status">Status</th>
-                        <th data-i18n="table_nid">NID</th>
-                        <th data-i18n="table_name">Nama</th>
-                        <th data-i18n="col_job">Jabatan</th>
-                        <th data-i18n="scan_col_company">Perusahaan</th>
-                        <th data-i18n="table_shift">Shift</th>
-                        <th>Keterangan</th>
-                      </tr>
-                    </thead>
-                    <tbody></tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-
-            <!-- Kanan -->
-            <div class="scan-hero-right" id="scanResult">
-              <!-- Wrapper Baru untuk Horizontal Layout -->
-              <div class="scan-profile-card">
-                <div class="photo-big" id="scanPhoto"></div>
-                <div class="info">
-                  <div class="name" id="scanName">—</div>
-                  <div class="meta"><span id="scanNID">—</span> <span id="scanTitle">—</span></div>
-                  <div class="meta"><span id="scanCompany">—</span> <span id="scanShift">—</span></div>
-                  <div class="pill light" id="scanShiftCheck">—</div>
-                  <div class="ts" id="scanTs">—</div>
-                </div>
-              </div>
-
-              <!-- Info terbaru (MOVED HERE) -->
-              <div class="card-light" style="margin-top:24px; width:100%; text-align:left;">
-                <div class="card-title-light">Informasi Terbaru ⚠️📢</div>
-                <div class="news-grid" id="newsGridScan"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <!-- ============================================== -->
-      <!-- CENTER-STAGE POP-UP MODAL UNTUK HASIL SCAN     -->
-      <!-- ============================================== -->
-      <div id="scanSuccessModal" class="hidden">
-        <div class="ss-modal-overlay"></div>
-        <div class="ss-modal-card">
-          <div class="ss-modal-header">
-            <div class="ss-modal-logo">AMAN-S APP</div>
-            <div class="ss-modal-time" id="ssModalTime">--:--</div>
-          </div>
-          <div class="ss-modal-body">
-            <div class="ss-photo-wrap">
-              <div id="ssPhoto" class="ss-photo"></div>
-              <div id="ssStatusBadge" class="ss-status-badge">✅ MASUK</div>
-            </div>
-            <div class="ss-info-wrap">
-              <h2 id="ssName">Nama Karyawan</h2>
-              <p id="ssNID" class="ss-nid">NID: -</p>
-              <div class="ss-divider"></div>
-              <p id="ssTitle" class="ss-title">-</p>
-              <p id="ssCompany" class="ss-company">-</p>
-            </div>
-          </div>
-          <div class="ss-modal-footer">
-            <div id="ssNote" class="ss-note">Scan Berhasil</div>
-          </div>
-        </div>
-      </div>
-    </section>
+    <!-- SCAN: Dialihkan sepenuhnya ke halaman terpisah scan.html (Digital Twin Scanner Interface) -->
     <!-- EMPLOYEES -->
     <section class="route hidden" id="route-employees">
-      <div class="toolbar">
-        <div class="left">
-          <button id="btnAddEmp" class="btn primary" data-i18n="btn_add">＋ Tambah</button>
-          <input type="file" id="fileImportEmp" accept=".xlsx,.xls" hidden>
-          <button id="btnImportEmp" class="btn" data-i18n="btn_import">⬆️ Import Excel</button>
-          <button id="btnExportEmp" class="btn ghost" data-i18n="btn_export">⬇️ Export Excel</button>
-          <button id="btnTemplateEmp" class="btn ghost" data-i18n="btn_template">📄 Unduh Template</button>
-          <button id="btnSyncEmp" class="btn primary" title="Upload data lokal ke Cloud">☁️ Sync Cloud</button>
+      <!-- PLN NPS Corporate Header Banner -->
+      <div class="emp-corp-header">
+        <div class="emp-corp-brand">
+          <div class="emp-corp-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+          </div>
+          <div>
+            <h2 class="emp-corp-title" data-i18n="nav_employees">Database Karyawan</h2>
+            <p class="emp-corp-sub">PT PLN Nusantara Power Services • Unit PLTU Ampana</p>
+          </div>
         </div>
-        <div class="right" style="display:flex; gap:8px; align-items:center;">
-          <label style="font-size:12px; display:flex; align-items:center; gap:4px; margin-right:8px; cursor:pointer;">
-            <input type="checkbox" id="showInactiveEmp" style="width:16px; height:16px;">
-            Tampilkan Non-Aktif
+        <div class="emp-corp-kpis">
+          <div class="emp-kpi-pill">
+            <span class="emp-kpi-label">Karyawan Aktif</span>
+            <strong class="emp-kpi-val" id="empStatTotal">0</strong>
+          </div>
+          <div class="emp-kpi-pill">
+            <span class="emp-kpi-label">Perusahaan / Mitra</span>
+            <strong class="emp-kpi-val" id="empStatCompanies">0</strong>
+          </div>
+          <div class="emp-kpi-pill accent">
+            <span class="emp-kpi-label">Ditampilkan</span>
+            <strong class="emp-kpi-val" id="empStatShowing">0</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unified Corporate Action & Filter Bar -->
+      <div class="toolbar emp-toolbar-card">
+        <div class="left emp-actions-group">
+          <button id="btnAddEmp" class="btn primary emp-btn-add" data-i18n="btn_add">＋ Tambah</button>
+          <input type="file" id="fileImportEmp" accept=".xlsx,.xls" hidden>
+          <button id="btnImportEmp" class="btn emp-btn-outline" data-i18n="btn_import">⬆️ Import Excel</button>
+          <button id="btnExportEmp" class="btn ghost emp-btn-export" data-i18n="btn_export">⬇️ Export Excel</button>
+          <button id="btnTemplateEmp" class="btn ghost emp-btn-outline" data-i18n="btn_template">📄 Unduh Template</button>
+          <button id="btnSyncEmp" class="btn primary emp-btn-sync" title="Upload data lokal ke Cloud">☁️ Sync Cloud</button>
+        </div>
+        <div class="right emp-filters-group">
+          <button type="button" id="btnToggleAllEmpComp" class="emp-btn-collapse" onclick="window.toggleAllEmpCompanies()" title="Buka atau tutup semua kartu perusahaan">↕ Lipat Semua</button>
+          <label class="emp-check-pill">
+            <input type="checkbox" id="showInactiveEmp">
+            <span>Tampilkan Non-Aktif</span>
           </label>
-          <select id="filterEmpGroup" class="input" style="padding:8px; border-radius:8px; width:140px;">
+          <select id="filterEmpGroup" class="input emp-select">
             <option value="">Semua Grup</option>
             <option value="A">Group A</option>
             <option value="B">Group B</option>
@@ -1299,7 +1030,13 @@
             <option value="D">Group D</option>
             <option value="DAYTIME">Daytime</option>
           </select>
-          <input id="searchEmp" class="search" placeholder="Cari nama atau NID…" data-i18n="search_placeholder" />
+          <div class="emp-search-wrap">
+            <svg class="emp-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="searchEmp" class="search emp-search-input" placeholder="Cari nama, NID, atau perusahaan…" data-i18n="search_placeholder" />
+          </div>
         </div>
       </div>
 
@@ -1331,99 +1068,155 @@
 
     <!-- SHIFTS -->
     <section class="route hidden" id="route-shifts">
-      <div class="card">
-        <div class="card-title" style="display:flex; justify-content:space-between; cursor:pointer"
-          onclick="toggleCollapse(this, 'COLLAPSE_SHIFT_CFG')">
-          <span data-i18n="shift_title">Pengaturan Jam Shift</span>
-          <span class="arrow">▼</span>
-        </div>
-        <div class="collapsible-content">
-          <div class="table-wrap">
-            <table class="table" id="tableShiftTime">
-              <thead>
-                <tr>
-                  <th style="width:220px" data-i18n="shift_col_code">Kode</th>
-                  <th data-i18n="shift_col_in">Datang</th>
-                  <th data-i18n="shift_col_out">Pulang</th>
-                  <th style="width:120px" data-i18n="shift_col_action">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><select disabled>
-                      <option>Pagi (P)</option>
-                    </select></td>
-                  <td><input type="time" id="shiftPagiStart" value="08:00"></td>
-                  <td><input type="time" id="shiftPagiEnd" value="16:00"></td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <td><select disabled>
-                      <option>Sore (S)</option>
-                    </select></td>
-                  <td><input type="time" id="shiftSoreStart" value="16:00"></td>
-                  <td><input type="time" id="shiftSoreEnd" value="24:00"></td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <td><select disabled>
-                      <option>Malam (M)</option>
-                    </select></td>
-                  <td><input type="time" id="shiftMalamStart" value="24:00"></td>
-                  <td><input type="time" id="shiftMalamEnd" value="07:00"></td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <td><select disabled>
-                      <option>Daytime</option>
-                    </select></td>
-                  <td><input type="time" id="shiftDayStart" value="07:30"></td>
-                  <td><input type="time" id="shiftDayEnd" value="16:00"></td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <td><select disabled>
-                      <option>Libur (L)</option>
-                    </select></td>
-                  <td><input type="time" disabled></td>
-                  <td><input type="time" disabled></td>
-                  <td></td>
-                </tr>
-
-              </tbody>
-            </table>
+      <!-- PLN NPS Corporate Header Banner -->
+      <div class="pln-corp-header">
+        <div class="pln-corp-brand">
+          <div class="pln-corp-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
           </div>
-          <div class="toolbar">
-            <button id="btnSaveShift" class="btn primary">💾 Simpan Pengaturan</button>
-            <span class="muted">Gunakan <b>24:00</b> untuk akhir hari. Sistem otomatis menangani lintas tengah
-              malam.</span>
+          <div>
+            <h2 class="pln-corp-title" data-i18n="nav_shifts">Pengaturan Shift & Jadwal</h2>
+            <p class="pln-corp-sub">PT PLN Nusantara Power Services • Manajemen Jam Kerja & Rotasi Grup Bulanan</p>
+          </div>
+        </div>
+        <div class="pln-corp-kpis">
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-label">Shift Aktif</span>
+            <strong class="pln-kpi-val">4 Pola</strong>
+          </div>
+          <div class="pln-kpi-pill accent">
+            <span class="pln-kpi-label">Grup Rotasi</span>
+            <strong class="pln-kpi-val">A • B • C • D • Day</strong>
           </div>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-title" style="display:flex; justify-content:space-between; cursor:pointer"
-          onclick="toggleCollapse(this, 'COLLAPSE_SHIFT_SCHED')">
-          <span>Jadwal Grup Bulanan</span>
-          <span class="arrow">▼</span>
+      <!-- Card 1: Pengaturan Jam Shift -->
+      <div class="card pln-section-card shift-card-cfg">
+        <div class="pln-section-head" onclick="toggleCollapse(this, 'COLLAPSE_SHIFT_CFG')">
+          <div class="pln-section-head-left">
+            <span class="pln-section-badge">01</span>
+            <div>
+              <div class="pln-section-title" data-i18n="shift_title">Pengaturan Jam Shift</div>
+              <div class="pln-section-sub">Konfigurasi jam mulai & pulang setiap pola shift kerja</div>
+            </div>
+          </div>
+          <span class="arrow pln-collapse-chev">▼</span>
         </div>
-        <div class="collapsible-content">
-          <div class="toolbar" style="margin-bottom:8px">
-            <div class="left" style="gap:10px; flex-wrap:wrap">
-              <label>Bulan <input type="month" id="schedMonth" min="2022-01" max="2030-12"></label>
-              <button class="btn" id="btnSchedDownload">📄 Download Template</button>
-              <input type="file" id="fileImportSched" accept=".xlsx,.xls" hidden>
-              <button class="btn" id="btnSchedImport">⬆️ Import Template</button>
-            </div>
-            <div class="right" style="gap:8px; display:flex">
-              <button class="btn primary" id="btnSchedSave">💾 Simpan Jadwal</button>
-              <button class="btn ghost" id="btnSchedReset">🧹 Reset Bulan</button>
-            </div>
-          </div>
+        <div class="collapsible-content pln-section-body">
           <div class="table-wrap">
-            <table class="table" id="tableSched"></table>
+            <table class="table shift-config-table" id="tableShiftTime">
+              <colgroup>
+                <col class="scol-code">
+                <col class="scol-in">
+                <col class="scol-out">
+                <col class="scol-info">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th data-i18n="shift_col_code">Kode Shift</th>
+                  <th data-i18n="shift_col_in">Jam Datang</th>
+                  <th data-i18n="shift_col_out">Jam Pulang</th>
+                  <th data-i18n="shift_col_action">Keterangan Pola</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="shift-row-p">
+                  <td><select disabled class="shift-code-pill shift-pill-p">
+                      <option>Pagi (P)</option>
+                    </select></td>
+                  <td><input type="time" id="shiftPagiStart" value="08:00" class="shift-time-input"></td>
+                  <td><input type="time" id="shiftPagiEnd" value="16:00" class="shift-time-input"></td>
+                  <td><span class="shift-desc-tag">Operasional Pagi • 8 Jam</span></td>
+                </tr>
+                <tr class="shift-row-s">
+                  <td><select disabled class="shift-code-pill shift-pill-s">
+                      <option>Sore (S)</option>
+                    </select></td>
+                  <td><input type="time" id="shiftSoreStart" value="16:00" class="shift-time-input"></td>
+                  <td><input type="time" id="shiftSoreEnd" value="24:00" class="shift-time-input"></td>
+                  <td><span class="shift-desc-tag">Operasional Sore • 8 Jam</span></td>
+                </tr>
+                <tr class="shift-row-m">
+                  <td><select disabled class="shift-code-pill shift-pill-m">
+                      <option>Malam (M)</option>
+                    </select></td>
+                  <td><input type="time" id="shiftMalamStart" value="24:00" class="shift-time-input"></td>
+                  <td><input type="time" id="shiftMalamEnd" value="07:00" class="shift-time-input"></td>
+                  <td><span class="shift-desc-tag">Lintas Tengah Malam (Auto)</span></td>
+                </tr>
+                <tr class="shift-row-day">
+                  <td><select disabled class="shift-code-pill shift-pill-day">
+                      <option>Daytime</option>
+                    </select></td>
+                  <td><input type="time" id="shiftDayStart" value="07:30" class="shift-time-input"></td>
+                  <td><input type="time" id="shiftDayEnd" value="16:00" class="shift-time-input"></td>
+                  <td><span class="shift-desc-tag">Reguler Kantor / Staf</span></td>
+                </tr>
+                <tr class="shift-row-off">
+                  <td><select disabled class="shift-code-pill shift-pill-off">
+                      <option>Libur (L)</option>
+                    </select></td>
+                  <td><input type="time" disabled class="shift-time-input"></td>
+                  <td><input type="time" disabled class="shift-time-input"></td>
+                  <td><span class="shift-desc-tag muted-tag">Hari Istirahat / Off</span></td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <small class="muted">Tips: pilih nama pada setiap sel. Data tersimpan per-bulan di perangkat ini.</small>
+          <div class="pln-section-footer">
+            <button id="btnSaveShift" class="btn primary pln-btn-navy">💾 Simpan Pengaturan</button>
+            <span class="pln-hint-text">ℹ️ Gunakan <b>24:00</b> untuk akhir hari. Sistem otomatis menangani shift lintas tengah malam.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 2: Jadwal Grup Bulanan -->
+      <div class="card pln-section-card shift-card-sched">
+        <div class="pln-section-head" onclick="toggleCollapse(this, 'COLLAPSE_SHIFT_SCHED')">
+          <div class="pln-section-head-left">
+            <span class="pln-section-badge cyan">02</span>
+            <div>
+              <div class="pln-section-title">Jadwal Grup Bulanan</div>
+              <div class="pln-section-sub">Matriks penjadwalan shift harian (Tanggal 1–31) untuk Grup A, B, C, D & Daytime</div>
+            </div>
+          </div>
+          <span class="arrow pln-collapse-chev">▼</span>
+        </div>
+        <div class="collapsible-content pln-section-body">
+          <div class="pln-sub-toolbar">
+            <div class="pln-sub-left">
+              <label class="pln-field-inline">
+                <span>Bulan</span>
+                <input type="month" id="schedMonth" min="2022-01" max="2030-12" class="pln-input">
+              </label>
+              <button class="btn pln-btn-outline" id="btnSchedDownload">📄 Download Template</button>
+              <input type="file" id="fileImportSched" accept=".xlsx,.xls" hidden>
+              <button class="btn pln-btn-outline" id="btnSchedImport">⬆️ Import Template</button>
+            </div>
+            <div class="pln-sub-right">
+              <button class="btn primary pln-btn-cyan" id="btnSchedSave">💾 Simpan Jadwal</button>
+              <button class="btn ghost pln-btn-danger-soft" id="btnSchedReset">🧹 Reset Bulan</button>
+            </div>
+          </div>
+
+          <div class="sched-legend">
+            <span class="sched-leg-item leg-p"><b>P</b> Pagi</span>
+            <span class="sched-leg-item leg-s"><b>S</b> Sore</span>
+            <span class="sched-leg-item leg-m"><b>M</b> Malam</span>
+            <span class="sched-leg-item leg-day"><b>DAY</b> Daytime</span>
+            <span class="sched-leg-item leg-off"><b>OFF</b> Libur</span>
+          </div>
+
+          <div class="table-wrap sched-matrix-wrap">
+            <table class="table sched-matrix-table" id="tableSched"></table>
+          </div>
+          <div class="pln-hint-bar">
+            💡 Tips: Pilih pola shift pada setiap sel tanggal lalu klik <b>Simpan Jadwal</b> untuk sinkronisasi ke Cloud. Geser horizontal untuk melihat tanggal 1–31.
+          </div>
         </div>
       </div>
       <script>
@@ -1432,11 +1225,11 @@
           const sched = localStorage.getItem('COLLAPSE_SHIFT_SCHED') === '1';
 
           if (cfg) {
-            const el = document.querySelector('#route-shifts .card:nth-child(1) .collapsible-content');
+            const el = document.querySelector('#route-shifts .shift-card-cfg .collapsible-content');
             if (el) { el.classList.add('hidden'); el.previousElementSibling.querySelector('.arrow').textContent = '▶'; }
           }
           if (sched) {
-            const el = document.querySelector('#route-shifts .card:nth-child(2) .collapsible-content');
+            const el = document.querySelector('#route-shifts .shift-card-sched .collapsible-content');
             if (el) { el.classList.add('hidden'); el.previousElementSibling.querySelector('.arrow').textContent = '▶'; }
           }
         })();
@@ -1445,99 +1238,152 @@
 
     <!-- ATTENDANCE -->
     <section class="route hidden" id="route-attendance">
-      <!-- BARU: Panel Laporan Bulanan -->
-      <div class="card" style="margin-bottom: 20px; border-left: 4px solid var(--primary-500);">
-        <div class="card-title">📊 Laporan Efektifitas & Kinerja Bulanan</div>
-        <div class="toolbar" style="margin-top:10px; flex-wrap:wrap; gap:8px;">
-          <div class="left" style="align-items: center; gap: 10px; flex-wrap:wrap;">
-            <label>Pilih Bulan: <input type="month" id="reportMonth"
-                style="padding: 8px; border: 1px solid var(--line); border-radius: 8px;"></label>
-            <select id="reportCompanyFilter" class="input" style="width:auto; padding:8px 10px;">
-              <option value="">Semua Perusahaan</option>
-            </select>
-            <select id="reportGroupFilter" class="input" style="width:auto; padding:8px 10px;">
-              <option value="">Semua Group</option>
-              <option value="A">Group A</option>
-              <option value="B">Group B</option>
-              <option value="C">Group C</option>
-              <option value="D">Group D</option>
-              <option value="DAYTIME">Daytime</option>
-            </select>
-            <select id="reportStatusFilter" class="input" style="width:auto; padding:8px 10px;">
-              <option value="">Semua Status</option>
-              <option value="LATE">Ada Keterlambatan</option>
-              <option value="ONTIME">Tepat Waktu (0 Terlambat)</option>
-              <option value="OVERTIME">Ada Lembur</option>
-            </select>
-            <button id="btnDownloadMonthlyReport" class="btn primary">⬇️ Download Laporan Kinerja (PDF)</button>
+      <!-- PLN NPS Corporate Header Banner -->
+      <div class="pln-corp-header">
+        <div class="pln-corp-brand">
+          <div class="pln-corp-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="16" y1="13" x2="8" y2="13"></line>
+              <line x1="16" y1="17" x2="8" y2="17"></line>
+              <polyline points="10 9 9 9 8 9"></polyline>
+            </svg>
+          </div>
+          <div>
+            <h2 class="pln-corp-title" data-i18n="nav_report">Laporan Kehadiran 24 Jam</h2>
+            <p class="pln-corp-sub">PT PLN Nusantara Power Services • Rekap Log Absensi & Kinerja Bulanan</p>
           </div>
         </div>
-        <small class="muted">Laporan ini mencakup: Total Hadir, Total Terlambat, dan Hitungan Overtime per
-          Karyawan.</small>
+        <div class="pln-corp-kpis">
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-label">Total Log</span>
+            <strong class="pln-kpi-val" id="attStatTotal">0</strong>
+          </div>
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-label">Masuk</span>
+            <strong class="pln-kpi-val" id="attStatIn">0</strong>
+          </div>
+          <div class="pln-kpi-pill warn">
+            <span class="pln-kpi-label">Terlambat</span>
+            <strong class="pln-kpi-val" id="attStatLate">0</strong>
+          </div>
+          <div class="pln-kpi-pill accent">
+            <span class="pln-kpi-label">Pulang</span>
+            <strong class="pln-kpi-val" id="attStatOut">0</strong>
+          </div>
+        </div>
       </div>
 
-      <div class="toolbar">
-        <div class="left">
-          <label>Dari <input type="date" id="attFrom"></label>
-          <label>Sampai <input type="date" id="attTo"></label>
-          <select id="attGroupFilter" class="input" style="width:auto; padding:8px 10px;">
+      <!-- Panel Laporan Efektifitas & Kinerja Bulanan (PDF) -->
+      <div class="card pln-monthly-card">
+        <div class="pln-monthly-head">
+          <div>
+            <div class="pln-monthly-title">📊 Laporan Efektifitas & Kinerja Bulanan (PDF)</div>
+            <div class="pln-monthly-sub">Mencakup Total Hadir, Total Terlambat, dan Hitungan Overtime per Karyawan.</div>
+          </div>
+        </div>
+        <div class="pln-monthly-controls">
+          <label class="pln-field-inline">
+            <span>Bulan</span>
+            <input type="month" id="reportMonth" class="pln-input">
+          </label>
+          <select id="reportCompanyFilter" class="input pln-select">
+            <option value="">Semua Perusahaan</option>
+          </select>
+          <select id="reportGroupFilter" class="input pln-select">
             <option value="">Semua Group</option>
             <option value="A">Group A</option>
             <option value="B">Group B</option>
             <option value="C">Group C</option>
-            <!-- Fixed duplicate -->
+            <option value="D">Group D</option>
+            <option value="DAYTIME">Daytime</option>
+          </select>
+          <select id="reportStatusFilter" class="input pln-select">
+            <option value="">Semua Status</option>
+            <option value="LATE">Ada Keterlambatan</option>
+            <option value="ONTIME">Tepat Waktu (0 Terlambat)</option>
+            <option value="OVERTIME">Ada Lembur</option>
+          </select>
+          <button id="btnDownloadMonthlyReport" class="btn primary pln-btn-navy">⬇️ Download Laporan Kinerja (PDF)</button>
+        </div>
+      </div>
+
+      <!-- Panel Filter & Aksi Log Kehadiran -->
+      <div class="toolbar att-toolbar-card">
+        <div class="att-filter-row">
+          <label class="pln-field-inline">
+            <span>Dari</span>
+            <input type="date" id="attFrom" class="pln-input">
+          </label>
+          <label class="pln-field-inline">
+            <span>Sampai</span>
+            <input type="date" id="attTo" class="pln-input">
+          </label>
+          <select id="attGroupFilter" class="input pln-select">
+            <option value="">Semua Group</option>
+            <option value="A">Group A</option>
+            <option value="B">Group B</option>
+            <option value="C">Group C</option>
             <option value="D">Group D</option>
             <option value="DAYTIME">Group DAYTIME</option>
           </select>
-          <!-- Filter Company -->
-          <select id="attCompanyFilter" class="input" style="width:auto; padding:8px 10px;">
+          <select id="attCompanyFilter" class="input pln-select">
             <option value="">Semua Perusahaan</option>
           </select>
-          <!-- Filter Status -->
-          <select id="attStatusFilter" class="input" style="width:auto; padding:8px 10px;">
+          <select id="attStatusFilter" class="input pln-select">
             <option value="">Semua Status</option>
             <option value="LATE">Terlambat</option>
             <option value="ONTIME">Tepat Waktu</option>
             <option value="OVERTIME">Lembur (Overtime)</option>
             <option value="UNKNOWN">Tanpa Keterangan</option>
           </select>
-          <button id="btnFilterAtt" class="btn">🔍 Tampilkan</button>
+          <div class="att-search-wrap">
+            <svg class="att-search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" id="attSearch" class="att-search-input" placeholder="Cari Nama / NID...">
+          </div>
+          <button id="btnFilterAtt" class="btn primary pln-btn-navy">🔍 Tampilkan</button>
+        </div>
 
-          <!-- Search Filter -->
-          <input type="search" id="attSearch" placeholder="Cari Nama / NID..."
-            style="padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; width: 200px;">
-
-          <button id="btnExportAtt" class="btn ghost">⬇️ Export Excel</button>
-          <button id="btnSyncManual" class="btn small primary" onclick="window.manualSyncAttendance()"
-            style="display:flex; align-items:center; gap:5px; background-color:#0ea5e9; border-color:#0ea5e9; color:white; margin-left:8px;">
-            ☁️ Sync Cloud
-          </button>
-          <button id="btnDeleteSelectedAtt" class="btn small danger" style="display:none; margin-left:8px;">
-            🗑️ Hapus Terpilih (<span id="countSelectedAtt">0</span>)
-          </button>
+        <div class="att-action-row">
+          <div class="att-action-info">
+            <span>Menampilkan riwayat absensi sesuai rentang tanggal & filter aktif.</span>
+          </div>
+          <div class="att-action-buttons">
+            <button id="btnExportAtt" class="btn ghost pln-btn-export">⬇️ Export Excel</button>
+            <button id="btnSyncManual" class="btn small primary pln-btn-cyan" onclick="window.manualSyncAttendance()">
+              ☁️ Sync Cloud
+            </button>
+            <button id="btnDeleteSelectedAtt" class="btn small danger pln-btn-danger" style="display:none;">
+              🗑️ Hapus Terpilih (<span id="countSelectedAtt">0</span>)
+            </button>
+          </div>
         </div>
       </div>
 
-      <div class="card">
-        <div class="table-wrap">
-          <table class="table" id="tableAtt">
+      <!-- Tabel Log Kehadiran -->
+      <div class="card att-table-card">
+        <div class="table-wrap att-table-wrap">
+          <table class="table att-table" id="tableAtt">
             <colgroup>
-              <col style="width: 40px;">
-              <col>
-              <col>
-              <col>
-              <col>
-              <col>
-              <col>
-              <col>
-              <col>
-              <col>
+              <col class="acol-cb">
+              <col class="acol-time">
+              <col class="acol-status">
+              <col class="acol-nid">
+              <col class="acol-name">
+              <col class="acol-job">
+              <col class="acol-comp">
+              <col class="acol-shift">
+              <col class="acol-note">
+              <col class="acol-act">
             </colgroup>
             <thead>
               <tr>
-                <th style="width: 40px; min-width: 40px; max-width: 40px; text-align: center; padding: 4px;"><input
-                    type="checkbox" id="cbSelectAllAtt"></th>
-                <th style="padding-left:8px">WAKTU</th>
+                <th class="th-cb"><input type="checkbox" id="cbSelectAllAtt"></th>
+                <th>WAKTU</th>
                 <th>STATUS</th>
                 <th>NID</th>
                 <th>NAMA</th>
@@ -1545,7 +1391,7 @@
                 <th>PERUSAHAAN</th>
                 <th>SHIFT</th>
                 <th>KETERANGAN</th>
-                <th style="text-align:right; padding-right:16px">AKSI</th>
+                <th class="th-act">AKSI</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -2108,46 +1954,6 @@
   <!-- (opsional) elemen tersembunyi -->
   <canvas id="hiddenBarcode" width="560" height="180" class="hidden"></canvas>
 
-  <!-- ===== Statistik Kehadiran Realtime (donut + tabel) ===== -->
-  <script>
-    (() => {
-      const EMP_KEYS = ['SA_EMPLOYEES', 'employees', 'EMPLOYEES', 'mkp_employees', 'pd_employees'];
-      const ATT_KEYS = ['SA_ATTENDANCE', 'attendance', 'attend_logs', 'attendance_today', 'attend_today', 'absensi_today'];
-      const getFirstLS = (keys) => { for (const k of keys) { try { const v = localStorage.getItem(k); if (v) return JSON.parse(v) } catch (e) { } } return null };
-      const todayISO = () => { const d = new Date(); const m = String(d.getMonth() + 1).padStart(2, '0'); const dd = String(d.getDate()).padStart(2, '0'); return `${d.getFullYear()}-${m}-${dd}` };
-      const normEmployees = (arr) => Array.isArray(arr) ? arr.map(x => ({ id: x.nid ?? x.id ?? x.NID ?? x.employee_id ?? x.employeeId ?? x.kode ?? '', name: x.name ?? x.nama ?? x.fullname ?? x.employee_name ?? '', company: x.company ?? x.perusahaan ?? x.org ?? x.dept ?? x.instansi ?? 'UNKNOWN' })) : [];
-      const pickTs = (x) => { const ts = x.ts ?? x.time ?? x.tanggal ?? x.datetime ?? x.date ?? x.created_at; return ts ? new Date(ts) : new Date() };
-      const normAttendance = (arr) => Array.isArray(arr) ? arr.map(x => { const nid = x.nid ?? x.employeeId ?? x.id ?? x.NID ?? x.kode ?? x.employee_nid ?? ''; const type = (x.type ?? x.mode ?? x.status ?? x.scanType ?? x.event ?? x.ket ?? '').toString(); const d = pickTs(x); const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; const company = x.company ?? x.perusahaan ?? x.org ?? x.dept ?? ''; return { nid, type, company, date } }) : [];
-      const findCompanyByNid = (emps, nid) => (emps.find(e => e.id == nid)?.company) || 'UNKNOWN';
-      function collectPresence() { const rawEmps = window.employees || window.APP?.employees || getFirstLS(EMP_KEYS) || []; const rawAtts = window.attendance || window.APP?.attendance || getFirstLS(ATT_KEYS) || []; const employees = normEmployees(rawEmps); const atts = normAttendance(rawAtts).filter(a => a.date === todayISO()); const map = Object.create(null); for (const e of employees) { const c = e.company || 'UNKNOWN'; (map[c] ||= { company: c, total: 0, present: 0, seen: new Set() }).total++ } for (const a of atts) { if (/in|datang|masuk/i.test(a.type)) { const c = a.company || findCompanyByNid(employees, a.nid); (map[c] ||= { company: c, total: 0, present: 0, seen: new Set() }); if (!map[c].seen.has(a.nid)) { map[c].present++; map[c].seen.add(a.nid) } } } const rows = Object.values(map).map(o => ({ company: o.company, total: o.total, present: o.present, percent: o.total ? Math.round(o.present / o.total * 100) : 0 })).sort((a, b) => (b.present - a.present) || a.company.localeCompare(b.company)); return rows }
-      let pie = null;
-      function renderPresence() {
-        const panel = document.getElementById('scan-stats'); if (!panel) return;
-        const rows = collectPresence();
-        const tbody = document.getElementById('presenceTBody');
-        if (tbody) {
-          tbody.innerHTML = rows.map(r => `<tr><td>${r.company}</td><td><b>${r.present}</b> / ${r.total}</td><td>${r.percent}%</td><td><div class="presence-bar"><i style="width:${r.percent}%"></i></div></td></tr>`).join('');
-        }
-        const t = document.getElementById('scan-stats-time'); if (t) t.textContent = new Date().toLocaleTimeString();
-        const ctx = document.getElementById('presencePie');
-        if (ctx && window.Chart) {
-          const labels = rows.map(r => r.company);
-          const values = rows.map(r => r.present);
-          if (pie) pie.destroy();
-          pie = new Chart(ctx, { type: 'pie', data: { labels, datasets: [{ data: values }] }, options: { responsive: true, animation: false, plugins: { legend: { position: 'bottom' } } } });
-        }
-      }
-      document.addEventListener('DOMContentLoaded', () => {
-        renderPresence();
-        setInterval(renderPresence, 15000);
-        window.addEventListener('scan:saved', renderPresence);
-        window.addEventListener('attendance:changed', renderPresence);
-        window.addEventListener('attendance:update', renderPresence);
-        window.refreshScanStats = renderPresence;
-      });
-    })();
-  </script>
-
   <!-- ===== Kalender Bulan Ini (month-view) ===== -->
   <script>
     (function () {
@@ -2181,7 +1987,12 @@
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('companyLiveTime'); if (!el) return;
-      const tick = () => el.textContent = new Date().toLocaleTimeString();
+      const tick = () => {
+        if (document.hidden) return;
+        const dashRoute = document.getElementById('route-dashboard');
+        if (dashRoute && dashRoute.classList.contains('hidden')) return;
+        el.textContent = new Date().toLocaleTimeString();
+      };
       tick(); setInterval(tick, 1000);
     });
   </script>
@@ -2221,6 +2032,7 @@
         return Math.min(3, today.length);
       }
       function setHeader() {
+        if (document.hidden) return;
         const c = computeCount();
         const count = document.getElementById('recentCount');
         if (count) { count.textContent = `(${c} terakhir hari ini)`; }
@@ -2231,9 +2043,9 @@
       setInterval(setHeader, 15000);
     })();
   </script>
-  <script src="js/report.js?v=20260602-bugfix-final"></script>
-  <script src="js/safety.js?v=20260602-bugfix-final"></script>
-  <script src="js/db.js?v=20260602-bugfix-final"></script>
+  <script src="js/report.js?v=perf_v2" defer></script>
+  <script src="js/safety.js?v=perf_v2" defer></script>
+  <script src="js/db.js?v=perf_v2" defer></script>
   <!-- App utama -->
   <!-- Script App utama dipindah ke paling bawah agar tidak double load -->
 
@@ -2334,24 +2146,6 @@
       <button type="button" class="btn primary" onclick="document.getElementById('invDetailModal').close()" style="width: 100%;">Tutup</button>
     </div>
   </dialog>
-  <!-- OLD NAV (Corrupt) -->
-  <div style="display:none">
-    <nav class="mobile-bottom-nav">
-      <div class="mb-item active" data-route="dashboard" onclick="window.appRoute('dashboard')">
-        <div class="icon">🏠</div><span>Beranda</span>
-      </div>
-      <div class="mb-item" data-route="scan" onclick="window.appRoute('scan')">
-        <div class="icon">📸</div><span>Absen</span>
-      </div>
-      <div class="mb-item" data-route="attendance" onclick="window.appRoute('attendance')">
-        <div class="icon">📄</div><span>Laporan</span>
-      </div>
-      <div class="mb-item" data-route="general-report" onclick="window.appRoute('general-report')">
-        <div class="icon">�</div><span>Analisis</span>
-      </div>
-    </nav>
-  </div> <!-- End Hide -->
-
   <!-- MOBILE BOTTOM NAV (5 Items) -->
   <nav class="mobile-bottom-nav">
     <div class="mb-item active" data-route="dashboard" onclick="window.appRoute('dashboard')">
@@ -2371,9 +2165,9 @@
     </div>
   </nav>
 
-  <script src="js/utils.js?v=20260602-bugfix-final"></script>
-  <script src="app.js?v=20260602-bugfix-final"></script>
-  <script src="mobile-stats.js?v=20260602-bugfix-final"></script>
+  <script src="js/utils.js?v=perf_v5" defer></script>
+  <script src="app.js?v=perf_v5" defer></script>
+  <script src="mobile-stats.js?v=perf_v5" defer></script>
 </body>
 
 </html>

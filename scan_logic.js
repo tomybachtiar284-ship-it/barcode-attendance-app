@@ -3,6 +3,7 @@
 document.addEventListener('DOMContentLoaded', async () => {
     // 1. Clock Update
     function updateClock() {
+        if (document.hidden) return;
         const now = new Date();
         const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(/\./g, ':');
         const dateOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' };
@@ -544,7 +545,7 @@ function showOverlay(emp, record) {
     const nameEl = document.getElementById('overlayName');
     const statusEl = document.getElementById('overlayStatus');
 
-    img.src = emp.photo || 'assets/dummy-avatar.png';
+    img.src = emp.photo || 'assets/no-photo.svg';
     nameEl.textContent = emp.name.toUpperCase();
     
     let statusText = '';
@@ -615,10 +616,14 @@ function refreshDashboard() {
         if (r.status === 'datang' || r.status === 'break_in') activeSite++;
     });
 
-    // Hitung Ontime & Late berdasarkan SEMUA record datang hari ini
+    // Hitung Ontime & Late berdasarkan SEMUA record datang hari ini (O(1) map lookup)
+    const empByNid = new Map();
+    window.employees.forEach(e => {
+        if (e.nid) empByNid.set(String(e.nid).trim(), e);
+    });
     attToday.forEach(r => {
         if (r.status === 'datang') {
-            const emp = window.employees.find(e => e.nid && String(e.nid).trim() === String(r.nid).trim());
+            const emp = empByNid.get(String(r.nid || '').trim());
             const eff = emp ? (effectiveShiftFor(emp, new Date(r.ts)) || emp.shift) : r.shift;
             if (calculateLateStatus(emp, r.ts, eff)) late++;
             else ontime++;
@@ -776,19 +781,20 @@ function renderTables(attToday) {
 // Fitur Animasi Auto Scroll untuk Tabel (Dioptimasi agar hemat CPU & lancar)
 function startAutoScroll() {
     let lastTime = 0;
+    const wrappers = Array.from(document.querySelectorAll('.table-wrapper'));
     function step(now) {
         if (!document.hidden && now - lastTime > 60) {
             lastTime = now;
-            const wrappers = document.querySelectorAll('.table-wrapper');
-            wrappers.forEach(wrap => {
-                if (wrap.matches(':hover')) return; // Jeda otomatis saat user menyorot tabel
+            for (let i = 0; i < wrappers.length; i++) {
+                const wrap = wrappers[i];
+                if (wrap.matches(':hover')) continue; // Jeda otomatis saat user menyorot tabel
                 if (wrap.scrollHeight > wrap.clientHeight) {
                     wrap.scrollTop += 1;
                     if (Math.ceil(wrap.scrollTop) + wrap.clientHeight >= wrap.scrollHeight) {
                         wrap.scrollTop = 0;
                     }
                 }
-            });
+            }
         }
         requestAnimationFrame(step);
     }
@@ -819,8 +825,35 @@ window.logoutScan = async function() {
     });
 };
 
+// Lazy-load SheetJS hanya saat tombol Unduh Laporan ditekan (hemat ~900 KB di awal muat)
+function loadXLSXOnDemand() {
+    if (typeof window.XLSX !== 'undefined') return Promise.resolve(window.XLSX);
+    if (window._xlsxLoadPromise) return window._xlsxLoadPromise;
+    window._xlsxLoadPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+        s.async = true;
+        s.onload = () => resolve(window.XLSX);
+        s.onerror = () => { window._xlsxLoadPromise = null; reject(new Error('Gagal memuat library Excel.')); };
+        document.head.appendChild(s);
+    });
+    return window._xlsxLoadPromise;
+}
+
 // === FITUR BARU: DOWNLOAD REPORT ABSENSI HARI INI (UNTUK SECURITY) ===
-window.downloadTodayScanReport = function() {
+window.downloadTodayScanReport = async function() {
+    if (typeof XLSX === 'undefined') {
+        try {
+            await loadXLSXOnDemand();
+        } catch (e) {
+            Swal.fire({
+                title: 'Error',
+                text: 'Library Excel gagal dimuat. Periksa koneksi internet.',
+                icon: 'error'
+            });
+            return;
+        }
+    }
     if (typeof XLSX === 'undefined') {
         Swal.fire({
             title: 'Error',

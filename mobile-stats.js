@@ -318,6 +318,14 @@
     //  RENDER STATS (same as before + caching)
     // ============================================
     function renderStats() {
+        // Skip heavy DOM & Chart work when tab is hidden or on Desktop viewport (mobile UI is hidden >768px)
+        if (document.hidden || window.innerWidth > 768) {
+            if (!window._mobileStatsInterval) {
+                window._mobileStatsInterval = setInterval(renderStats, 30000);
+            }
+            return;
+        }
+
         var att = getAttendance();
         var emps = getEmployees();
         pollCount++;
@@ -327,6 +335,14 @@
                 setTimeout(renderStats, POLL_INTERVAL);
             }
             return;
+        }
+
+        // Build O(1) employee map by NID
+        var empMap = {};
+        if (emps) {
+            for (var ei = 0; ei < emps.length; ei++) {
+                if (emps[ei].nid) empMap[emps[ei].nid] = emps[ei];
+            }
         }
 
         // === 1. ACTIVE ON-SITE ===
@@ -371,7 +387,7 @@
         todayDatang.forEach(function (r) {
             if (!seen[r.nid]) {
                 seen[r.nid] = true;
-                var emp = emps.find(function(e) { return e.nid === r.nid; });
+                var emp = empMap[r.nid];
                 var eff = emp ? (window.effectiveShiftFor ? window.effectiveShiftFor(emp, new Date(r.ts)) : emp.shift) : r.shift;
                 var isLate = false;
                 if (window.calculateLateStatus) {
@@ -443,10 +459,7 @@
             var companyCounts = {};
             Object.keys(activeMap).forEach(function (nid) {
                 if (activeMap[nid] === 'datang' || activeMap[nid] === 'break_in') {
-                    var emp = null;
-                    for (var i = 0; i < emps.length; i++) {
-                        if (emps[i].nid === nid) { emp = emps[i]; break; }
-                    }
+                    var emp = empMap[nid];
                     if (emp) {
                         var comp = emp.company || 'Lainnya';
                         companyCounts[comp] = (companyCounts[comp] || 0) + 1;
@@ -821,6 +834,18 @@
             renderStats();
             bindClickHandlers();
         }, 1500);
+
+        // Re-render when switching back to tab or resizing into mobile viewport
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden && window.innerWidth <= 768) renderStats();
+        });
+        var resizeTimer = null;
+        window.addEventListener('resize', function () {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(function () {
+                if (window.innerWidth <= 768) renderStats();
+            }, 250);
+        });
     }
 
     if (document.readyState === 'loading') {

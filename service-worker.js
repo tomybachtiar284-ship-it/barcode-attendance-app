@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aman-s-v8-performance-fixed';
+const CACHE_NAME = 'aman-s-v9-lightweight';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -7,12 +7,14 @@ const ASSETS_TO_CACHE = [
     './config.local.js',
     './manifest.json',
     './js/db.js',
-    './js/attendance.js',
     './js/report.js',
-    './js/state.js',
+    './js/safety.js',
     './js/translation.js',
     './js/utils.js',
-    './assets/AMAN-S-Logo.jpg'
+    './mobile-stats.js',
+    './assets/AMAN-S-Logo.jpg',
+    './assets/sidebar-bg-final.jpg',
+    './assets/no-photo.svg'
 ];
 
 self.addEventListener('install', (e) => {

@@ -246,17 +246,12 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     try {
-      sb = window.supabase.createClient(window.SA_SUPABASE_URL, window.SA_SUPABASE_ANON, { auth: { storage: window.sessionStorage } });
+      sb = window.sb || window.supabase.createClient(window.SA_SUPABASE_URL, window.SA_SUPABASE_ANON, { auth: { storage: window.sessionStorage } });
       window.sb = sb; // Expose global
-      // Simple functional check
-      sb.from('news').select('count', { count: 'exact', head: true }).then(({ error }) => {
-        if (error) alert('Supabase Connect Error: ' + error.message);
-        else console.log('✅ Supabase Connected (Test Ping OK)');
-      });
       console.log('✅ Supabase Client Initialized!', sb);
       if (window.subscribeToRealtime) window.subscribeToRealtime();
 
-      // Listener Agnostic untuk Refresh UI
+      // Listener Agnostic untuk Refresh UI (hanya render route yang sedang aktif)
       window.addEventListener('data:synced', () => {
         console.log('🔄 UI Refresh triggered by Sync/Realtime');
         
@@ -268,12 +263,22 @@ window.addEventListener('DOMContentLoaded', () => {
         if (window.sched) sched = window.sched;
         if (window.inventoryData) inventoryData = window.inventoryData;
 
-        if (typeof renderDashboard === 'function') renderDashboard();
-        if (typeof renderEmployees === 'function' && !document.getElementById('route-employees').classList.contains('hidden')) renderEmployees();
-        if (typeof renderAttendance === 'function' && !document.getElementById('route-attendance').classList.contains('hidden')) renderAttendance();
-        if (typeof renderLatest === 'function' && !document.getElementById('route-latest').classList.contains('hidden')) renderLatest();
-        if (typeof renderMusterList === 'function' && !document.getElementById('route-emergency').classList.contains('hidden')) renderMusterList();
-        if (typeof renderInventory === 'function' && !document.getElementById('route-inventory').classList.contains('hidden')) renderInventory();
+        const isVisible = (id) => {
+          const el = document.getElementById(id);
+          return el && !el.classList.contains('hidden');
+        };
+
+        if (typeof renderDashboard === 'function' && isVisible('route-dashboard')) {
+          renderDashboard();
+          if (typeof renderHighlights === 'function') renderHighlights();
+        }
+        if (typeof renderEmployees === 'function' && isVisible('route-employees')) renderEmployees();
+        if (typeof renderAttendance === 'function' && isVisible('route-attendance')) renderAttendance();
+        if (typeof renderLatest === 'function' && isVisible('route-latest')) renderLatest();
+        if (typeof renderEduTable === 'function' && isVisible('route-education')) renderEduTable();
+        if (typeof initMonthlyScheduler === 'function' && isVisible('route-shifts')) initMonthlyScheduler();
+        if (typeof renderMusterList === 'function' && isVisible('route-emergency')) renderMusterList();
+        if (typeof renderInventory === 'function' && isVisible('route-inventory')) renderInventory();
       });
 
       return sb;
@@ -516,43 +521,47 @@ window.addEventListener('DOMContentLoaded', () => {
     };
 
     try {
+      // Attendance window (3 hari terakhir untuk menangkap shift malam)
+      const now = new Date();
+      now.setHours(0, 0, 0, 0);
+      const since = now.getTime() - (3 * 24 * 3600 * 1000);
+      const m = monthKey(new Date());
+
+      // Tarik seluruh tabel secara PARALEL (1 round-trip, bukan 8 berurutan)
+      console.log('>> pullAll: Fetching all tables in parallel...');
+      const [
+        empRes, attRes, brkRes, newsRes, eduRes, invRes, shRes, scRes
+      ] = await Promise.allSettled([
+        safeBrowse(sb.from('employees').select('nid, name, title, company, shift, photo, status'), 'Employees', 8000),
+        sb.from('attendance').select('*').gte('ts', since),
+        sb.from('breaks').select('*').gte('ts', since),
+        sb.from('news').select('*'),
+        sb.from('education').select('*'),
+        sb.from('inventory').select('*'),
+        sb.from('shifts').select('*'),
+        sb.from('shift_monthly').select('*').eq('month', m).single()
+      ]);
+
       // Employees
-      console.log('>> pullAll: Fetching Employees...');
-
-      // Fetch text data and photo
-      const { data: emps, error: errEmp } = await safeBrowse(
-        sb.from('employees').select('nid, name, title, company, shift, photo, status'),
-        'Employees',
-        5000 // 5s timeout
-      );
-
+      const { data: emps, error: errEmp } = empRes.status === 'fulfilled' ? empRes.value : { data: null, error: empRes.reason };
       if (errEmp) console.error('Error Employees:', errEmp);
       console.log('>> pullAll: Employees Done. Count:', emps?.length);
 
-      if (emps) {
-        // Map data, keeping existing photo if available locally, or null
+      if (emps && emps.length > 0) {
         employees = emps.map(x => ({
           nid: x.nid, name: x.name, title: x.title, company: x.company,
           shift: x.shift,
-          photo: x.photo || '', // Include photo to prevent it from disappearing
+          photo: x.photo || '',
           status: x.status || 'Aktif'
         }));
         save(LS_EMP, employees);
       }
 
-      // Attendance (Fetch last 3 days to catch overnight shifts)
-      const now = new Date();
-      now.setHours(0, 0, 0, 0);
-      const since = now.getTime() - (3 * 24 * 3600 * 1000); // 3 Days ago
-
-      // Fetch Main Attendance
-      console.log('>> pullAll: Fetching Attendance...');
-      const { data: atts, error: errAtt } = await sb.from('attendance').select('*').gte('ts', since);
+      // Attendance & Breaks
+      const { data: atts, error: errAtt } = attRes.status === 'fulfilled' ? attRes.value : { data: null, error: attRes.reason };
       if (errAtt) console.error('Error Attendance:', errAtt);
 
-      // Fetch Breaks
-      console.log('>> pullAll: Fetching Breaks...');
-      const { data: brks, error: errBrk } = await sb.from('breaks').select('*').gte('ts', since);
+      const { data: brks, error: errBrk } = brkRes.status === 'fulfilled' ? brkRes.value : { data: null, error: brkRes.reason };
       if (errBrk) console.error('Error Breaks:', errBrk);
 
       console.log('>> pullAll: Attendance/Breaks Done.');
@@ -562,7 +571,6 @@ window.addEventListener('DOMContentLoaded', () => {
         if (typeof v === 'number') return v;
         if (typeof v === 'string') {
           if (/^\d+$/.test(v)) return parseInt(v, 10);
-          // If likely ISO but missing Z/Offset, append Z to treat as UTC
           if (v.includes('T') && !v.endsWith('Z') && !v.includes('+')) return new Date(v + 'Z').getTime();
           return new Date(v).getTime();
         }
@@ -570,18 +578,13 @@ window.addEventListener('DOMContentLoaded', () => {
       };
 
       // --- ATTENDANCE MERGE STRATEGY ---
-      // Server is SOURCE OF TRUTH for the last 3 days.
-      // Local data older than `since` is kept as-is (beyond fetch window).
-      // This means deletions and edits from server will be correctly reflected.
       if (atts || brks) {
-        // Only keep local records that are OLDER than the server fetch window
-        // (these would never be returned by server because of .gte('ts', since))
         const old = attendance.filter(a => a.ts < since);
 
         let newAtts = [];
         if (atts) {
           newAtts = atts.map(x => ({
-            ts: parseSbTs(x.ts), // Fix Timezone
+            ts: parseSbTs(x.ts),
             status: x.status, nid: x.nid, name: x.name,
             title: x.title, company: x.company, shift: x.shift,
             note: x.note, late: x.late, okShift: x.ok_shift
@@ -591,7 +594,7 @@ window.addEventListener('DOMContentLoaded', () => {
         let newBreaks = [];
         if (brks) {
           newBreaks = brks.map(x => ({
-            ts: parseSbTs(x.ts), // Fix Timezone
+            ts: parseSbTs(x.ts),
             status: x.status, nid: x.nid, name: x.name,
             title: '', company: x.company, shift: '',
             note: (x.status === 'break_out' ? 'Izin Keluar / Istirahat' : 'Kembali Masuk'),
@@ -599,58 +602,50 @@ window.addEventListener('DOMContentLoaded', () => {
           }));
         }
 
-        // Server = source of truth for recent window. Old local data is preserved.
-        // De-duplicate by ts (server wins).
         const serverTsSet = new Set([...newAtts, ...newBreaks].map(r => r.ts));
         const filteredOld = old.filter(r => !serverTsSet.has(r.ts));
 
         attendance = [...filteredOld, ...newAtts, ...newBreaks].sort((a, b) => a.ts - b.ts);
         save(LS_ATT, attendance);
-        // Note: repairAttendanceStats is kept on window for manual maintenance only to avoid sync loops
       }
 
       // News (Bi-directional Sync)
-      const { data: nws } = await sb.from('news').select('*');
+      const nws = newsRes.status === 'fulfilled' ? newsRes.value?.data : null;
       if (nws) {
         const serverMap = new Map(nws.map(x => [x.ts, x]));
         const localMap = new Map((news || []).map(x => [x.ts, x]));
 
-        // 1. Apply Server Updates to Local
         nws.forEach(x => {
           localMap.set(x.ts, { ts: x.ts, title: x.title, body: x.body, link: x.link });
         });
 
-        // 2. Identify Pending Local Items -> Push to Server OR Delete Local
         for (const [ts, val] of localMap.entries()) {
           if (!serverMap.has(Number(ts))) {
             if (val.pending_sync) {
               await pushNews(val);
             } else {
-              // Missing from server & not new = Deleted Remotely
               localMap.delete(ts);
             }
           }
         }
 
-        // 3. Finalize
         news = Array.from(localMap.values()).sort((a, b) => b.ts - a.ts);
         save(LS_NEWS, news);
       }
 
       // Education
-      const { data: edus } = await sb.from('education').select('*');
+      const edus = eduRes.status === 'fulfilled' ? eduRes.value?.data : null;
       if (edus) {
         const eduList = edus.map(x => ({ id: x.id, ts: x.ts, title: x.title, body: x.body, img: x.img }));
         saveEdu(eduList);
       }
 
       // Inventory (Bi-directional Sync)
-      const { data: invs } = await sb.from('inventory').select('*');
+      const invs = invRes.status === 'fulfilled' ? invRes.value?.data : null;
       if (invs) {
         const serverMap = new Map(invs.map(x => [x.id, x]));
         const localMap = new Map(inventoryData.map(x => [x.id, x]));
 
-        // 1. Apply Server Updates to Local
         invs.forEach(x => {
           localMap.set(x.id, {
             id: x.id, carrier: x.carrier, company: x.company, item: x.item,
@@ -660,32 +655,28 @@ window.addEventListener('DOMContentLoaded', () => {
           });
         });
 
-        // 2. Identify Pending Local Items -> Push to Server
         for (const [id, val] of localMap.entries()) {
           if (!serverMap.has(id)) {
             await pushInventory(val);
           }
         }
 
-        // 3. Finalize
         inventoryData = Array.from(localMap.values()).sort((a, b) => new Date(b.timeIn || 0) - new Date(a.timeIn || 0));
         saveInventory();
       }
 
-      // Shifts - Fetch from new dedicated table
-      const { data: shRows, error: shErr } = await sb.from('shifts').select('*');
+      // Shifts
+      const shRows = shRes.status === 'fulfilled' ? shRes.value?.data : null;
+      const shErr = shRes.status === 'fulfilled' ? shRes.value?.error : shRes.reason;
       if (shErr) {
         console.error('Error fetching shifts:', shErr);
-        alert('GAGAL AMBIL SHIFT DARI DB: ' + shErr.message);
       } else if (shRows && shRows.length > 0) {
         const newShifts = { ...shifts };
-        // Migrate old DB keys (A/B/C/D) to new keys (P/S/M)
         const DB_KEY_MIGRATE = { A: 'P', B: 'S', C: 'M', D: 'P' };
         shRows.forEach(row => {
           const migratedKey = DB_KEY_MIGRATE[row.code] || row.code;
           newShifts[migratedKey] = { start: row.start_time, end: row.end_time };
         });
-        // Remove old keys if still present
         ['A', 'B', 'C', 'D'].forEach(k => delete newShifts[k]);
         shifts = newShifts;
         save(LS_SHIFTS, shifts);
@@ -695,16 +686,14 @@ window.addEventListener('DOMContentLoaded', () => {
       }
 
       // Schedule (current month)
-      const m = monthKey(new Date());
-      const { data: sc } = await sb.from('shift_monthly').select('*').eq('month', m).single();
+      const sc = scRes.status === 'fulfilled' ? scRes.value?.data : null;
       if (sc && sc.data) {
         sched[m] = sc.data;
         save(LS_SCHED, sched);
       }
 
       syncGlobals();
-      renderDashboard(); renderEmployees(); renderLatest(); renderEduTable(); renderHighlights();
-      initMonthlyScheduler();
+      // UI refresh dilakukan satu kali lewat event 'data:synced' di blok finally (anti double-render)
 
     } catch (err) {
       console.error('CRITICAL SYNC ERROR:', err.message);
@@ -737,9 +726,15 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!window.isRouteAllowed(route)) {
       const role = window.getUserRole();
       const allowed = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS['admin'];
-      const fallback = allowed[0] || 'dashboard';
+      const fallback = allowed.find(r => r !== 'scan') || 'dashboard';
       console.warn(`Denied route "${route}" for role "${role}". Redirecting to fallback: "${fallback}"`);
       window.appRoute(fallback);
+      return;
+    }
+
+    // Satu-satunya tampilan Scan Barcode: arahkan langsung ke scan.html (tanpa menyimpan 'scan' di SA_CURRENT_ROUTE)
+    if (route === 'scan') {
+      window.location.href = 'scan.html';
       return;
     }
 
@@ -820,16 +815,17 @@ window.addEventListener('DOMContentLoaded', () => {
     window.initRBAC();
 
     let targetRoute = lastRoute;
-    if (!targetRoute || !allowed.includes(targetRoute)) {
-      targetRoute = allowed[0] || 'dashboard';
+    // Pastikan sisa cache lama 'scan' tidak mengarahkan balik ke scan.html saat kembali ke menu utama
+    if (!targetRoute || targetRoute === 'scan' || !allowed.includes(targetRoute)) {
+      targetRoute = allowed.find(r => r !== 'scan') || 'dashboard';
     }
 
-    // Force Dashboard on Mobile (User Request) if allowed, otherwise first allowed
+    // Force Dashboard on Mobile (User Request) if allowed, otherwise first allowed non-scan route
     if (window.innerWidth <= 768) {
       if (allowed.includes('dashboard')) {
         window.appRoute('dashboard');
       } else {
-        window.appRoute(allowed[0] || 'dashboard');
+        window.appRoute(allowed.find(r => r !== 'scan') || 'dashboard');
       }
     }
     // Otherwise restore last session
@@ -840,6 +836,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // Clock
   function tick() {
+    if (document.hidden) return;
     const d = new Date();
     const t = fmtTs(d.getTime()).split(' ')[1];
     $('#liveClock') && ($('#liveClock').textContent = t);
@@ -1320,8 +1317,11 @@ window.addEventListener('DOMContentLoaded', () => {
     if (storageKey) localStorage.setItem(storageKey, isHidden ? '1' : '0');
   };
 
-  // Start Loops
+  // Start Loops (pause when tab hidden or off-dashboard)
   function runLoops() {
+    if (document.hidden) return;
+    const dash = document.getElementById('route-dashboard');
+    if (dash && dash.classList.contains('hidden')) return;
     renderCurrentShiftPanel();
     renderOvertimePanel();
   }
@@ -1384,7 +1384,9 @@ window.addEventListener('DOMContentLoaded', () => {
           container.addEventListener('touchend', () => isPaused = false);
 
           window.newsCarouselIntervals[sel] = setInterval(() => {
-              if (isPaused) return;
+              if (isPaused || document.hidden) return;
+              const parentRoute = host.closest('.route');
+              if (parentRoute && parentRoute.classList.contains('hidden')) return;
 
               const currentSlide = slides[currentIndex];
               currentSlide.classList.remove('active');
@@ -1651,12 +1653,15 @@ window.addEventListener('DOMContentLoaded', () => {
     setTextAndBump('#statIn24h', last24.filter(a => a.status === 'datang').length);
     setTextAndBump('#statOut24h', last24.filter(a => a.status === 'pulang').length);
 
+    const empByNid = new Map();
+    employees.forEach(e => { if (e.nid) empByNid.set(e.nid, e); });
+
     const sod = new Date(todayISO() + 'T00:00:00').getTime();
     const today = attendance.filter(a => a.ts >= sod);
     let ontime = 0, late = 0;
     today.forEach(a => {
       if (a.status === 'datang') {
-        const emp = employees.find(e => e.nid === a.nid);
+        const emp = empByNid.get(a.nid);
         const eff = emp ? (effectiveShiftFor(emp, new Date(a.ts)) || emp.shift) : a.shift;
         if (calculateLateStatus(emp, a.ts, eff)) late++;
         else ontime++;
@@ -1676,7 +1681,7 @@ window.addEventListener('DOMContentLoaded', () => {
       
       let rowsHtml = '';
       data.forEach(r => {
-        const emp = employees.find(e => e.nid === r.nid);
+        const emp = empByNid.get(r.nid);
         const groupLabel = emp ? `(Grup ${emp.shift})` : '';
         
         const statusLower = r.status.toLowerCase();
@@ -1711,34 +1716,48 @@ window.addEventListener('DOMContentLoaded', () => {
               wrap.style.overflow = 'hidden';
               wrap.style.maxHeight = '250px';
               
-              if (wrap.dataset.reqId) cancelAnimationFrame(parseInt(wrap.dataset.reqId));
-              
+              // Stop any previous animation cleanly (no listener leaks, no layout thrashing)
+              if (wrap._scrollCtrl) {
+                  wrap._scrollCtrl.active = false;
+                  cancelAnimationFrame(wrap._scrollCtrl.rafId);
+              }
+              if (!wrap._scrollPauseState) {
+                  wrap._scrollPauseState = { paused: false };
+                  wrap.addEventListener('mouseenter', () => wrap._scrollPauseState.paused = true);
+                  wrap.addEventListener('mouseleave', () => wrap._scrollPauseState.paused = false);
+                  wrap.addEventListener('touchstart', () => wrap._scrollPauseState.paused = true, { passive: true });
+                  wrap.addEventListener('touchend', () => wrap._scrollPauseState.paused = false, { passive: true });
+                  wrap.addEventListener('touchcancel', () => wrap._scrollPauseState.paused = false, { passive: true });
+              }
+
+              const ctrl = { active: true, rafId: 0 };
+              wrap._scrollCtrl = ctrl;
               let scrollY = 0;
-              const speed = 0.3; // Lebih lambat dari education karena data tabel padat
-              let paused = false;
-              
-              wrap.addEventListener('mouseenter', () => paused = true);
-              wrap.addEventListener('mouseleave', () => paused = false);
-              wrap.addEventListener('touchstart', () => paused = true);
-              wrap.addEventListener('touchend', () => paused = false);
-              wrap.addEventListener('touchcancel', () => paused = false);
+              let halfHeight = tb.scrollHeight / 2;
+              const speed = 0.3;
 
               function animateTable() {
-                  if (!paused) {
-                      let currentHeight = tb.scrollHeight / 2;
-                      if (currentHeight > 0) {
-                          scrollY += speed;
-                          if (scrollY >= currentHeight) {
-                              scrollY = 0;
+                  if (!ctrl.active) return;
+                  if (!document.hidden && !wrap._scrollPauseState.paused) {
+                      const dash = document.getElementById('route-dashboard');
+                      if (!dash || !dash.classList.contains('hidden')) {
+                          if (halfHeight <= 0) halfHeight = tb.scrollHeight / 2;
+                          if (halfHeight > 0) {
+                              scrollY += speed;
+                              if (scrollY >= halfHeight) scrollY = 0;
+                              wrap.scrollTop = scrollY;
                           }
-                          wrap.scrollTop = scrollY;
                       }
                   }
-                  wrap.dataset.reqId = requestAnimationFrame(animateTable);
+                  ctrl.rafId = requestAnimationFrame(animateTable);
               }
-              wrap.dataset.reqId = requestAnimationFrame(animateTable);
+              ctrl.rafId = requestAnimationFrame(animateTable);
           }
       } else {
+          if (tb.closest('.table-wrap')?._scrollCtrl) {
+              tb.closest('.table-wrap')._scrollCtrl.active = false;
+              cancelAnimationFrame(tb.closest('.table-wrap')._scrollCtrl.rafId);
+          }
           tb.innerHTML = '<tr><td colspan="5" style="text-align:center;">Tidak ada aktivitas</td></tr>';
       }
     });
@@ -1756,19 +1775,26 @@ window.addEventListener('DOMContentLoaded', () => {
     if (window.renderDashTopLateChart) window.renderDashTopLateChart();
   }
 
+  let _topLateCache = { ts: 0, data: null };
+  let _topLateFetching = false;
+
   window.renderDashTopLateChart = async function() {
     const ctx = document.getElementById('chartDashTopLate')?.getContext('2d');
     if (!ctx) return;
     if (typeof Chart === 'undefined') return; // Ensure Chart is loaded
+    if (window.innerWidth <= 768) return; // Desktop-only chart (hidden on mobile)
+    if (_topLateFetching) return;
 
     // Ambil timestamp awal bulan ini
     const now = new Date();
     const startOfMonthTs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
     
-    // Untuk memastikan data benar-benar valid (bukan hanya cache lokal 3 hari),
-    // kita tarik langsung datanya dari server jika koneksi tersedia.
+    // Cache query 15 detik agar tidak mengirim 3x request identik saat startup/sync
     let dataRange = [];
-    if (window.sb) {
+    if (_topLateCache.data && (Date.now() - _topLateCache.ts) < 15000) {
+        dataRange = _topLateCache.data;
+    } else if (window.sb) {
+        _topLateFetching = true;
         try {
             const { data, error } = await window.sb.from('attendance')
                 .select('name, nid, late, ts, status')
@@ -1778,11 +1804,14 @@ window.addEventListener('DOMContentLoaded', () => {
                 
             if (!error && data) {
                 dataRange = data;
+                _topLateCache = { ts: Date.now(), data };
             } else {
                 dataRange = attendance.filter(a => a.ts >= startOfMonthTs && (a.status === 'datang' || a.status === 'late') && a.late);
             }
         } catch(e) {
             dataRange = attendance.filter(a => a.ts >= startOfMonthTs && (a.status === 'datang' || a.status === 'late') && a.late);
+        } finally {
+            _topLateFetching = false;
         }
     } else {
         // Fallback offline
@@ -1813,113 +1842,75 @@ window.addEventListener('DOMContentLoaded', () => {
     const labels = sorted.map(x => x.name);
     const vals = sorted.map(x => x.count);
 
-    if (window.dashTopLateChart) window.dashTopLateChart.destroy();
-    if (window._dashTopLateAnimInterval) clearInterval(window._dashTopLateAnimInterval);
-    
-    window.dashTopLateChart = new Chart(ctx, {
-        type: 'line', // User asked for "hidup bergerak"
-        data: {
-            labels: labels,
-            datasets: [{
-                label: 'Total Terlambat',
-                data: vals,
-                borderColor: '#dc2626',
-                backgroundColor: 'rgba(220, 38, 38, 0.1)',
-                borderWidth: 3,
-                borderDash: [10, 10], // Added dashed line for moving effect
-                fill: true,
-                tension: 0.4, // Smooth curve
-                pointBackgroundColor: '#dc2626',
-                pointRadius: 4,
-                pointHoverRadius: 6
-            }]
-        },
-        options: { 
-            responsive: true, 
-            maintainAspectRatio: false, 
-            animation: {
-                duration: 1500,
-                easing: 'easeOutQuart'
+    // Update in-place if chart already exists to avoid destroy/recreate flicker
+    if (window.dashTopLateChart && window.dashTopLateChart.canvas === ctx.canvas) {
+        window.dashTopLateChart.data.labels = labels;
+        window.dashTopLateChart.data.datasets[0].data = vals;
+        window.dashTopLateChart.update('none');
+    } else {
+        if (window.dashTopLateChart) window.dashTopLateChart.destroy();
+        window.dashTopLateChart = new Chart(ctx, {
+            type: 'line', // User asked for "hidup bergerak"
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Total Terlambat',
+                    data: vals,
+                    borderColor: '#dc2626',
+                    backgroundColor: 'rgba(220, 38, 38, 0.1)',
+                    borderWidth: 3,
+                    borderDash: [10, 10], // Added dashed line for moving effect
+                    fill: true,
+                    tension: 0.4, // Smooth curve
+                    pointBackgroundColor: '#dc2626',
+                    pointRadius: 4,
+                    pointHoverRadius: 6
+                }]
             },
-            scales: { 
-                x: { display: true, ticks: { maxRotation: 45, minRotation: 0, font: { size: 10 } } },
-                y: { beginAtZero: true, ticks: { stepSize: 1, display: false }, grid: { display: false } }
-            },
-            plugins: {
-                legend: { display: false }
+            options: { 
+                responsive: true, 
+                maintainAspectRatio: false, 
+                animation: {
+                    duration: 800,
+                    easing: 'easeOutQuart'
+                },
+                scales: { 
+                    x: { display: true, ticks: { maxRotation: 45, minRotation: 0, font: { size: 10 } } },
+                    y: { beginAtZero: true, ticks: { stepSize: 1, display: false }, grid: { display: false } }
+                },
+                plugins: {
+                    legend: { display: false }
+                }
             }
-        }
-    });
+        });
+    }
 
     // Animate the line only when dashboard is active and visible
-    if (window._dashTopLateAnimInterval) clearInterval(window._dashTopLateAnimInterval);
-    window._dashTopLateAnimInterval = setInterval(() => {
-        if (document.hidden) return;
-        const dashRoute = document.getElementById('route-dashboard');
-        if (dashRoute && dashRoute.classList.contains('hidden')) return;
-        if (window.dashTopLateChart && window.dashTopLateChart.data && window.dashTopLateChart.data.datasets && window.dashTopLateChart.data.datasets[0]) {
-            let offset = window.dashTopLateChart.data.datasets[0].borderDashOffset || 0;
-            window.dashTopLateChart.data.datasets[0].borderDashOffset = offset - 1;
-            window.dashTopLateChart.update('none'); // Update without triggering full animation
-        } else {
-            clearInterval(window._dashTopLateAnimInterval);
-        }
-    }, 100); // 10fps lightweight flowing effect when visible
-  };
-
-  window.renderMobileDashboard = function () {
-    if (window.innerWidth > 768) return;
-    // 1. Clock & Date
-    // Note: Clock is updated by tick()
-    const d = new Date();
-
-    // 2. Stats
-    const total = employees.length;
-    // Calc logic
-    // FIXED: Use Rolling Window 24h to match Desktop
-    const rollingStart = Date.now() - (24 * 60 * 60 * 1000);
-    const today = attendance.filter(a => a.ts >= rollingStart);
-    const present = today.filter(a => a.status === 'datang').length;
-    const late = today.filter(a => a.status === 'datang' && a.late).length;
-
-    const elLate = document.getElementById('mobStatLate');
-    const elPres = document.getElementById('mobStatPresent');
-    const elTot = document.getElementById('mobStatTotal');
-    const elActive = document.getElementById('mobStatActive');
-    const elGauge = document.getElementById('mobGaugeVal');
-
-    if (elLate) elLate.textContent = late;
-    if (elPres) elPres.textContent = present;
-    if (elTot) elTot.textContent = total;
-
-    // === NEW LOGIC: Mobile Active On-Site ===
-    // FIXED: Match Desktop Logic (Last Status)
-    const activeMapMobile = new Map();
-    today.sort((a, b) => a.ts - b.ts).forEach(r => {
-      activeMapMobile.set(r.nid, r.status);
-    });
-
-    let activeVal = 0;
-    activeMapMobile.forEach(status => {
-      if (status === 'datang' || status === 'break_in') activeVal++;
-    });
-
-    if (activeVal < 0) activeVal = 0;
-    if (elActive) elActive.textContent = activeVal;
-
-    const pct = total > 0 ? Math.round((present / total) * 100) : 0;
-    if (elGauge) elGauge.textContent = pct + '%';
-
-    // Update Gauge Visual
-    const elGaugeBg = document.querySelector('.gauge-simple');
-    if (elGaugeBg) {
-      elGaugeBg.style.background = `conic-gradient(#0ea5e9 ${pct}%, #e2e8f0 ${pct}%)`;
+    if (!window._dashTopLateAnimInterval) {
+        window._dashTopLateAnimInterval = setInterval(() => {
+            if (document.hidden || window.innerWidth <= 768) return;
+            const dashRoute = document.getElementById('route-dashboard');
+            if (dashRoute && dashRoute.classList.contains('hidden')) return;
+            if (window.dashTopLateChart && window.dashTopLateChart.data && window.dashTopLateChart.data.datasets && window.dashTopLateChart.data.datasets[0]) {
+                let offset = window.dashTopLateChart.data.datasets[0].borderDashOffset || 0;
+                window.dashTopLateChart.data.datasets[0].borderDashOffset = offset - 1;
+                window.dashTopLateChart.update('none'); // Update without triggering full animation
+            } else {
+                clearInterval(window._dashTopLateAnimInterval);
+                window._dashTopLateAnimInterval = null;
+            }
+        }, 120); // lightweight flowing effect when visible
     }
   };
 
   // Auto-tick mobile clock is now handled by the global tick() function to avoid heavy rendering every second
   renderDashboard();
-  setInterval(renderLiveCompanyStats, 30000);
+  setInterval(() => {
+    if (document.hidden) return;
+    const dash = document.getElementById('route-dashboard');
+    if (dash && dash.classList.contains('hidden')) return;
+    renderLiveCompanyStats();
+  }, 30000);
 
   // === MOBILE MENU TOGGLE (Re-added) ===
   window.toggleMobileMenu = function () {
@@ -1992,18 +1983,6 @@ function fs(btnSel, targetSel) {
   fs('#btnFull', '#route-scan'); fs('#btnFullDash', '#route-dashboard');
 
   // ===== Scan table + preview =====
-  function renderScanTable() {
-    const tb = $('#tableScan tbody'); if (!tb) return;
-    const sod = new Date(todayISO() + 'T00:00:00').getTime();
-    const rows = attendance.filter(a => a.ts >= sod).sort((a, b) => b.ts - a.ts).slice(0, 5); // Tampilkan maksimal 5 untuk scan history
-    tb.innerHTML = ''; rows.forEach(r => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${fmtTs(r.ts)}</td><td>${capStatus(r.status)}</td><td>${r.nid}</td>
-                    <td>${r.name}</td><td>${r.title}</td><td>${r.company}</td>
-                    <td>${CODE_TO_LABEL[r.shift] || r.shift || ''}</td><td>${r.note || ''}</td>`;
-      tb.appendChild(tr);
-    });
-  }
   function renderMobileScanFeed() {
     const feed = $('#mobScanFeed'); if (!feed) return;
     const sod = new Date(todayISO() + 'T00:00:00').getTime();
@@ -2278,7 +2257,10 @@ function fs(btnSel, targetSel) {
       isCamOpen = false;
       cameraObj = null; // Destroy instance
     } else {
-      // START
+      // START (lazy-load Html5Qrcode on first camera open)
+      if (!window.Html5Qrcode && typeof window.ensureHtml5Qrcode === 'function') {
+        try { await window.ensureHtml5Qrcode(); } catch (e) { console.error(e); }
+      }
       if (!window.Html5Qrcode) { alert('Library Kamera belum siap. Periksa koneksi internet.'); return; }
 
       box.style.display = 'block';
@@ -2737,8 +2719,11 @@ function fs(btnSel, targetSel) {
     }
   };
 
-  window.exportBreakAnalysisPDF = function () {
-    const { jsPDF } = window.jspdf;
+  window.exportBreakAnalysisPDF = async function () {
+    if (!window.jspdf && typeof window.ensureJsPDF === 'function') {
+      try { await window.ensureJsPDF(); } catch (e) { console.error(e); }
+    }
+    const { jsPDF } = window.jspdf || {};
     if (!jsPDF) { alert("Library jsPDF belum dimuat."); return; }
 
     const m = $('#filterAnalysisMonth')?.value;
@@ -2853,6 +2838,30 @@ function fs(btnSel, targetSel) {
   const empStep = 100;
   let currentFilteredEmp = [];
 
+  // Helper: Initials for employees without photo
+  function getEmpInitials(name) {
+    const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '?';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  // Helper: Corporate group badge styling
+  function getEmpGroupBadgeHtml(emp) {
+    if (emp.status === 'Non-Aktif') {
+      return `<span class="emp-badge emp-badge-inactive">Non-Aktif</span>`;
+    }
+    const rawShift = String(emp.shift || '-').trim();
+    const upper = rawShift.toUpperCase();
+    let cls = 'emp-badge-daytime';
+    if (upper === 'A' || upper === 'GROUP A') cls = 'emp-badge-a';
+    else if (upper === 'B' || upper === 'GROUP B') cls = 'emp-badge-b';
+    else if (upper === 'C' || upper === 'GROUP C') cls = 'emp-badge-c';
+    else if (upper === 'D' || upper === 'GROUP D') cls = 'emp-badge-d';
+    const label = upper === 'DAYTIME' ? 'Daytime' : (rawShift === '-' ? '-' : `Grup ${rawShift}`);
+    return `<span class="emp-badge ${cls}">${esc(label)}</span>`;
+  }
+
   function renderEmployees(reset = true) {
     const container = document.getElementById('employeeListContainer');
     if (!container) return;
@@ -2860,14 +2869,13 @@ function fs(btnSel, targetSel) {
     if (reset) {
       container.innerHTML = '';
       empLimit = empStep;
-      empLimit = empStep;
-      const q = $('#searchEmp')?.value?.toLowerCase() || '';
+      const q = $('#searchEmp')?.value?.toLowerCase().trim() || '';
       const gr = $('#filterEmpGroup')?.value || ''; // Group filter
       const showInactive = $('#showInactiveEmp')?.checked;
 
       currentFilteredEmp = employees.filter(e => {
         // 1. Text Search
-        const matchText = (e.nid + ' ' + e.name + ' ' + (e.company || '')).toLowerCase().includes(q);
+        const matchText = (e.nid + ' ' + e.name + ' ' + (e.title || '') + ' ' + (e.company || '')).toLowerCase().includes(q);
         // 2. Group Filter
         const matchGroup = gr ? (e.shift === gr) : true;
         // 3. Status Filter
@@ -2875,11 +2883,26 @@ function fs(btnSel, targetSel) {
 
         return matchText && matchGroup && matchStatus;
       });
-      currentFilteredEmp.sort((a, b) => a.name.localeCompare(b.name));
+      currentFilteredEmp.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     }
 
+    // Update KPI Header Summary
+    const totalActiveCount = employees.filter(e => e.status !== 'Non-Aktif').length;
+    const totalCompaniesCount = new Set(currentFilteredEmp.map(e => (e.company || 'Tanpa Perusahaan').trim())).size;
+    const elTot = document.getElementById('empStatTotal');
+    const elComp = document.getElementById('empStatCompanies');
+    const elShow = document.getElementById('empStatShowing');
+    if (elTot) elTot.textContent = totalActiveCount;
+    if (elComp) elComp.textContent = totalCompaniesCount;
+    if (elShow) elShow.textContent = currentFilteredEmp.length;
+
     if (currentFilteredEmp.length === 0) {
-      container.innerHTML = `<div class="card" style="text-align:center; padding:30px; color:var(--muted)">Tidak ada data karyawan ditemukan.</div>`;
+      container.innerHTML = `
+        <div class="emp-empty-state">
+          <div class="emp-empty-icon">🔍</div>
+          <div class="emp-empty-title">Tidak ada data karyawan ditemukan</div>
+          <div class="emp-empty-sub">Coba ubah kata kunci pencarian atau filter grup di atas.</div>
+        </div>`;
       return;
     }
 
@@ -2890,52 +2913,70 @@ function fs(btnSel, targetSel) {
     // Group by Company
     const groups = {};
     showing.forEach(e => {
-      const company = e.company || 'Tanpa Perusahaan';
+      const company = (e.company || 'Tanpa Perusahaan').trim() || 'Tanpa Perusahaan';
       if (!groups[company]) groups[company] = [];
       groups[company].push(e);
     });
 
-    // Render Full HTML (Chunked)
-    // To avoid complex DOM Diffing, we just re-render the 'showing' set.
-    // 50-100 items is very fast.
+    // Total count per company across all filtered records (for accurate badge)
+    const totalByComp = {};
+    currentFilteredEmp.forEach(e => {
+      const company = (e.company || 'Tanpa Perusahaan').trim() || 'Tanpa Perusahaan';
+      totalByComp[company] = (totalByComp[company] || 0) + 1;
+    });
+
     let fullHtml = '';
     const companies = Object.keys(groups).sort();
-
-    // State helper
-    // Fix: Default to '0' (Expanded) and treat null as '0'.
-    // Only collapse if explicitly set to '1'.
     const getCState = (k) => localStorage.getItem('COLLAPSE_' + k) === '1';
-    const setCState = (k, v) => localStorage.setItem('COLLAPSE_' + k, v ? '1' : '0');
 
+    // Crisp SVG icons for action buttons
+    const icoView = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
+    const icoEdit = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>`;
+    const icoCard = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="9" cy="10" r="2"></circle><path d="M15 8h2"></path><path d="M15 12h2"></path><path d="M7 16h10"></path></svg>`;
+    const icoDel  = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>`;
+    const icoBldg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"></path><path d="M5 21V7l8-4v18"></path><path d="M19 21V11l-6-4"></path><path d="M9 9h1"></path><path d="M9 13h1"></path><path d="M9 17h1"></path></svg>`;
+    const icoChev = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
 
     companies.forEach(comp => {
       const list = groups[comp];
-      list.sort((a, b) => a.name.localeCompare(b.name));
-      const key = 'EMP_' + comp.replace(/\s+/g, '_');
+      list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+      const key = 'EMP_' + comp.replace(/[^a-zA-Z0-9]+/g, '_');
       const isHidden = getCState(key);
+      const totalInComp = totalByComp[comp] || list.length;
+      const countText = list.length < totalInComp ? `${list.length} dari ${totalInComp} Karyawan` : `${list.length} Karyawan`;
 
       let tableHtml = `
-      <div class="card mb-4 fade-in">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--line); padding-bottom:12px;">
-           <div style="display:flex; align-items:center; gap:10px; cursor:pointer" onclick="const b=this.closest('.card').querySelector('.company-body'); b.classList.toggle('hidden'); const h=b.classList.contains('hidden'); this.querySelector('.arrow').innerText = h ? '▶' : '▼'; localStorage.setItem('COLLAPSE_${key}', h?'1':'0')">
-             <div style="width:40px; height:40px; background:var(--primary-100); border-radius:8px; display:grid; place-items:center; color:var(--primary-600); font-size:1.2rem;">🏢</div>
-             <div>
-               <div style="font-weight:700; font-size:1.1rem; color:var(--text)">${comp}</div>
-               <div style="font-size:0.85rem; color:var(--muted)">${list.length} Karyawan (Visible)</div>
-             </div>
-             <div class="arrow" style="margin-left:8px; font-size:0.85rem; color:var(--muted)">${isHidden ? '▶' : '▼'}</div>
-           </div>
+      <div class="card emp-company-card ${isHidden ? 'is-collapsed' : ''}" data-comp-key="${key}">
+        <div class="emp-company-header" onclick="window.toggleEmpCompanyCard(this, '${key}')">
+          <div class="emp-company-left">
+            <div class="emp-company-icon">${icoBldg}</div>
+            <div class="emp-company-meta">
+              <div class="emp-company-name">${esc(comp)}</div>
+              <div class="emp-company-sub">
+                <span class="emp-count-pill">${countText}</span>
+              </div>
+            </div>
+          </div>
+          <div class="emp-company-toggle arrow" aria-label="Toggle">${icoChev}</div>
         </div>
-         <div class="company-body table-wrap ${isHidden ? 'hidden' : ''}">
+        <div class="company-body table-wrap ${isHidden ? 'hidden' : ''}">
           <table class="emp-table">
+            <colgroup>
+              <col class="col-photo">
+              <col class="col-nid">
+              <col class="col-name">
+              <col class="col-job">
+              <col class="col-shift">
+              <col class="col-action">
+            </colgroup>
             <thead>
               <tr>
-                <th style="width:60px" data-i18n="col_photo">Foto</th>
+                <th data-i18n="col_photo">Foto</th>
                 <th data-i18n="table_nid">NID</th>
                 <th data-i18n="table_name">Nama</th>
                 <th data-i18n="col_job">Jabatan</th>
                 <th data-i18n="table_shift">Grup</th>
-                <th style="text-align:right" data-i18n="table_action">Aksi</th>
+                <th class="th-action" data-i18n="table_action">Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -2943,22 +2984,28 @@ function fs(btnSel, targetSel) {
 
       list.forEach(e => {
         const isInactive = e.status === 'Non-Aktif';
-        const rowStyle = isInactive ? 'opacity: 0.6; background: var(--surface-2);' : '';
-        const groupLabel = isInactive ? `<span style="background:var(--danger); padding:4px 8px; border-radius:6px; font-size:0.85rem; font-weight:600; color:#fff">Non-Aktif</span>` : `<span style="background:var(--surface-2); padding:4px 8px; border-radius:6px; font-size:0.85rem; font-weight:600; color:var(--primary-700)">Grup ${e.shift || '-'}</span>`;
+        const rowClass = isInactive ? 'emp-row-inactive' : '';
+        const groupLabel = getEmpGroupBadgeHtml(e);
+        const safeNid = esc(e.nid || '-');
+        const safeName = esc(e.name || '-');
+        const safeTitle = (e.title && String(e.title).trim()) ? esc(e.title) : '<span class="emp-muted-dash">—</span>';
+        const avatarHtml = e.photo
+          ? `<div class="emp-avatar has-photo" style="background-image:url('${esc(e.photo)}')"></div>`
+          : `<div class="emp-avatar emp-avatar-initials">${esc(getEmpInitials(e.name))}</div>`;
 
         tableHtml += `
-          <tr style="${rowStyle}">
-            <td data-label="Foto"><div style="width:40px;height:40px;border-radius:10px;background:#eef4ff url('${e.photo || ''}') center/cover no-repeat; border:1px solid var(--line)"></div></td>
-            <td data-label="NID">${e.nid}</td>
-            <td data-label="Nama">${e.name}</td>
-            <td data-label="Jabatan">${e.title}</td>
+          <tr class="${rowClass}">
+            <td data-label="Foto">${avatarHtml}</td>
+            <td data-label="NID"><span class="emp-nid-text">${safeNid}</span></td>
+            <td data-label="Nama"><span class="emp-name-text" title="${safeName}">${safeName}</span></td>
+            <td data-label="Jabatan"><span class="emp-job-text">${safeTitle}</span></td>
             <td data-label="Grup">${groupLabel}</td>
             <td data-label="Aksi">
-              <div style="display:flex; justify-content:flex-end; gap:6px;">
-                <button class='btn small' data-act='view' data-id='${e.nid}' title="Lihat Detail" style="padding:4px;width:28px;height:28px;display:grid;place-items:center;">👁️</button>
-                <button class='btn small' data-act='edit' data-id='${e.nid}' title="Edit" style="padding:4px;width:28px;height:28px;display:grid;place-items:center;">✏️</button>
-                <button class='btn small' data-act='barcode' data-id='${e.nid}' title="ID Card" style="padding:4px;width:28px;height:28px;display:grid;place-items:center;">🏷️</button>
-                <button class='btn small ghost' data-act='del' data-id='${e.nid}' title="Hapus" style="padding:4px;width:28px;height:28px;display:grid;place-items:center;color:var(--danger)">🗑️</button>
+              <div class="emp-action-bar">
+                <button type="button" class="btn small emp-act-btn act-view" data-act="view" data-id="${safeNid}" title="Lihat Detail">${icoView}</button>
+                <button type="button" class="btn small emp-act-btn act-edit" data-act="edit" data-id="${safeNid}" title="Edit Data">${icoEdit}</button>
+                <button type="button" class="btn small emp-act-btn act-card" data-act="barcode" data-id="${safeNid}" title="Unduh ID Card / QR">${icoCard}</button>
+                <button type="button" class="btn small emp-act-btn act-del" data-act="del" data-id="${safeNid}" title="Hapus Karyawan">${icoDel}</button>
               </div>
             </td>
           </tr>
@@ -2970,18 +3017,52 @@ function fs(btnSel, targetSel) {
 
     if (more) {
       fullHtml += `
-      <div style="text-align:center; margin:20px;">
-        <button class="btn primary" id="btnLoadMoreEmp" onclick="loadMoreEmp()">⬇️ Load More (${currentFilteredEmp.length - empLimit} remaining)</button>
+      <div class="emp-load-more-wrap">
+        <button type="button" class="btn primary emp-btn-loadmore" id="btnLoadMoreEmp" onclick="loadMoreEmp()">⬇️ Muat Lebih Banyak (${currentFilteredEmp.length - empLimit} tersisa)</button>
       </div>
     `;
     }
 
     container.innerHTML = fullHtml;
 
+    // Update toggle-all button label
+    const toggleAllBtn = document.getElementById('btnToggleAllEmpComp');
+    if (toggleAllBtn) {
+      const allCollapsed = companies.length > 0 && companies.every(c => getCState('EMP_' + c.replace(/[^a-zA-Z0-9]+/g, '_')));
+      toggleAllBtn.textContent = allCollapsed ? '↕ Buka Semua' : '↕ Lipat Semua';
+    }
+
     if (window.translationManager) {
       window.translationManager.applyLanguage(window.translationManager.currentLang);
     }
   }
+
+  window.toggleEmpCompanyCard = function (headerEl, key) {
+    const card = headerEl.closest('.emp-company-card');
+    if (!card) return;
+    const body = card.querySelector('.company-body');
+    if (!body) return;
+    body.classList.toggle('hidden');
+    const isHidden = body.classList.contains('hidden');
+    card.classList.toggle('is-collapsed', isHidden);
+    localStorage.setItem('COLLAPSE_' + key, isHidden ? '1' : '0');
+  };
+
+  window.toggleAllEmpCompanies = function () {
+    const cards = document.querySelectorAll('#employeeListContainer .emp-company-card');
+    if (!cards.length) return;
+    const anyOpen = [...cards].some(c => !c.classList.contains('is-collapsed'));
+    const nextCollapse = anyOpen;
+    cards.forEach(card => {
+      const body = card.querySelector('.company-body');
+      const key = card.dataset.compKey;
+      if (body) body.classList.toggle('hidden', nextCollapse);
+      card.classList.toggle('is-collapsed', nextCollapse);
+      if (key) localStorage.setItem('COLLAPSE_' + key, nextCollapse ? '1' : '0');
+    });
+    const btn = document.getElementById('btnToggleAllEmpComp');
+    if (btn) btn.textContent = nextCollapse ? '↕ Buka Semua' : '↕ Lipat Semua';
+  };
 
   window.loadMoreEmp = function () {
     empLimit += empStep;
@@ -3140,10 +3221,13 @@ function fs(btnSel, targetSel) {
   $('#showInactiveEmp')?.addEventListener('change', () => renderEmployees(true)); // Status filter
   $('#btnAddEmp')?.addEventListener('click', () => openEmp());
 
-  function exportExcelEmployees() {
+  async function exportExcelEmployees() {
     if (!employees || employees.length === 0) {
       alert('Tidak ada data karyawan untuk diexport.');
       return;
+    }
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { alert('Library Excel gagal dimuat.'); return; }
     }
 
     // Prepare data
@@ -3315,6 +3399,9 @@ function fs(btnSel, targetSel) {
   $('#btnImportEmp')?.addEventListener('click', () => $('#fileImportEmp').click());
   $('#fileImportEmp')?.addEventListener('change', async ev => {
     const file = ev.target.files[0]; if (!file) return;
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { alert('Library Excel gagal dimuat.'); return; }
+    }
     const data = await file.arrayBuffer(); const wb = XLSX.read(data);
     const ws = wb.Sheets[wb.SheetNames[0]]; const rows = XLSX.utils.sheet_to_json(ws);
     let up = 0, add = 0;
@@ -3331,11 +3418,17 @@ function fs(btnSel, targetSel) {
     employees.forEach(e => pushEmployee(e));
     toast(`Import selesai. Tambah ${add}, Update ${up}.`); ev.target.value = '';
   });
-  $('#btnExportEmp')?.addEventListener('click', () => {
+  $('#btnExportEmp')?.addEventListener('click', async () => {
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { toast('Library Excel gagal dimuat.'); return; }
+    }
     const rows = employees.map(e => ({ NID: e.nid, Nama: e.name, Jabatan: e.title, Perusahaan: e.company, Grup: e.shift, FotoURL: e.photo }));
     const ws = XLSX.utils.json_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Karyawan'); XLSX.writeFile(wb, 'karyawan.xlsx');
   });
-  $('#btnTemplateEmp')?.addEventListener('click', () => {
+  $('#btnTemplateEmp')?.addEventListener('click', async () => {
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { toast('Library Excel gagal dimuat.'); return; }
+    }
     const rows = [{ NID: 'EMP001', Nama: 'Nama Lengkap', Jabatan: 'Operator', Perusahaan: 'PT PLN NPS', Grup: 'Group A', FotoURL: 'https://…' }];
     const ws = XLSX.utils.json_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Template'); XLSX.writeFile(wb, 'template_karyawan.xlsx');
   });
@@ -3343,7 +3436,10 @@ function fs(btnSel, targetSel) {
   // QR code download
   async function dlBarcode(emp) {
     const payload = `${emp.nid}|${emp.name}|${emp.title}|${emp.company}`;
-    if (typeof QRCode === 'undefined') { toast('Library QRCode belum dimuat. Tambahkan <script qrcode.min.js> di HTML.'); return; }
+    if (typeof QRCode === 'undefined' && typeof window.ensureQRCode === 'function') {
+      try { await window.ensureQRCode(); } catch (e) { console.error(e); }
+    }
+    if (typeof QRCode === 'undefined') { toast('Library QRCode belum dimuat. Periksa koneksi internet.'); return; }
     const tmp = document.createElement('div'); tmp.style.position = 'fixed'; tmp.style.left = '-9999px'; document.body.appendChild(tmp);
     new QRCode(tmp, { text: payload, width: 260, height: 260, correctLevel: QRCode.CorrectLevel.M });
     let qCanvas = tmp.querySelector('canvas');
@@ -3634,13 +3730,55 @@ function fs(btnSel, targetSel) {
     }).sort((a, b) => b.ts - a.ts);
   }
 
+  // Helper: Update Laporan 24 Jam KPI counters
+  function updateAttKpis(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    let cntIn = 0, cntLate = 0, cntOut = 0;
+    list.forEach(r => {
+      if (r.status === 'datang') {
+        cntIn++;
+        if (r.late) cntLate++;
+      } else if (r.status === 'pulang') {
+        cntOut++;
+      }
+    });
+    const elTot = document.getElementById('attStatTotal');
+    const elIn = document.getElementById('attStatIn');
+    const elLate = document.getElementById('attStatLate');
+    const elOut = document.getElementById('attStatOut');
+    if (elTot) elTot.textContent = list.length;
+    if (elIn) elIn.textContent = cntIn;
+    if (elLate) elLate.textContent = cntLate;
+    if (elOut) elOut.textContent = cntOut;
+  }
+
+  // Helper: Corporate status badge for Laporan 24 Jam
+  function buildAttStatusBadge(r) {
+    if (r.isGhost || r.status === 'alpha' || r.status === 'UNKNOWN') {
+      return `<span class="att-badge att-badge-absent">Tanpa Ket.</span>`;
+    }
+    if (r.status === 'datang') {
+      return r.late
+        ? `<span class="att-badge att-badge-late">Masuk • Telat</span>`
+        : `<span class="att-badge att-badge-in">Masuk</span>`;
+    }
+    if (r.status === 'break_out') {
+      return `<span class="att-badge att-badge-break">Izin Keluar</span>`;
+    }
+    if (r.status === 'break_in') {
+      return `<span class="att-badge att-badge-return">Kembali</span>`;
+    }
+    return `<span class="att-badge att-badge-out">Pulang</span>`;
+  }
+
   function filterAttendance() {
     const tb = $('#tableAtt tbody'); if (!tb) return;
     const rows = getFilteredAttendanceRows();
+    updateAttKpis(rows);
 
     // --- HITUNG KARYAWAN AKTIF (HARI INI) & WARNA PANEL ---
     const activeSet = new Set();
-    let hlColor = '#10b981'; // Default hijau
+    let hlColor = '#005b96'; // Corporate PLN blue default
     
     if (typeof attendance !== 'undefined') {
       const sod = new Date(todayISO() + 'T00:00:00').getTime();
@@ -3652,7 +3790,6 @@ function fs(btnSel, targetSel) {
         if (stat === 'datang' || stat === 'break_in') activeSet.add(nid); 
       });
 
-      // Cari warna berdasarkan ranking perusahaan di Dashboard hari ini
       const co = $('#attCompanyFilter')?.value || '';
       if (co && typeof presentMapToday === 'function') {
         const { counts, totals } = presentMapToday();
@@ -3666,45 +3803,62 @@ function fs(btnSel, targetSel) {
     }
     // ----------------------------------------
 
-    tb.innerHTML = '';
+    if (rows.length === 0) {
+      tb.innerHTML = `<tr><td colspan="10" class="att-empty-cell">Tidak ada data kehadiran pada rentang & filter ini.</td></tr>`;
+      const expBtn = $('#btnExportAtt');
+      if (expBtn) expBtn.dataset.count = 0;
+      const cbAll = $('#cbSelectAllAtt');
+      if (cbAll) cbAll.checked = false;
+      updateBulkDeleteBtnState();
+      return;
+    }
+
+    const icoEdit = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>`;
+    const icoDel = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>`;
+
+    const frag = document.createDocumentFragment();
     rows.forEach(r => {
       const tr = document.createElement('tr');
       tr.dataset.ts = r.ts;
+      if (r.isGhost || r.status === 'alpha') tr.className = 'att-row-absent';
 
-      let statusLabel = 'Pulang';
-      // let statusClass = 'status-pulang'; // Unused in HTML rendering logic below
-
-      if (r.status === 'datang') statusLabel = 'Masuk';
-      else if (r.status === 'break_out') statusLabel = 'Izin Keluar';
-      else if (r.status === 'break_in') statusLabel = 'Kembali';
-      else if (r.status === 'alpha') statusLabel = 'Tanpa Keterangan';
-
+      const statusBadge = buildAttStatusBadge(r);
       const delBtn = r.isGhost ? '' : `
-        <button class="btn small" data-act="edit-att" title="Edit" style="padding:2px 8px; font-size:12px; margin-right:4px;">✏️</button>
-        <button class="btn small danger" data-act="del-att" title="Hapus" style="padding:2px 8px; font-size:12px;">Hapus</button>`;
+        <div class="att-row-actions">
+          <button type="button" class="btn small att-act-btn act-edit" data-act="edit-att" title="Edit Data">${icoEdit}</button>
+          <button type="button" class="btn small att-act-btn act-del" data-act="del-att" title="Hapus Data">${icoDel}</button>
+        </div>`;
 
-      const checkboxTd = r.isGhost ? `<td style="width:40px; min-width:40px; max-width:40px; text-align: center; padding: 4px;"></td>` : `<td style="width:40px; min-width:40px; max-width:40px; text-align: center; padding: 4px;"><input type="checkbox" class="cb-att-row" data-ts="${r.ts}"></td>`;
+      const checkboxTd = r.isGhost
+        ? `<td class="td-cb"></td>`
+        : `<td class="td-cb"><input type="checkbox" class="cb-att-row" data-ts="${r.ts}"></td>`;
       
-      // -- HIGHLIGHT LOGIC --
       const isActive = activeSet.has(r.nid);
       const nameDisplay = isActive 
-        ? `<span style="color: ${hlColor}; font-weight: 800;">${esc(r.name)} <span style="font-size:0.65rem; background:${hlColor}; color:white; padding:2px 6px; border-radius:4px; margin-left:4px; vertical-align:middle;">AKTIF</span></span>` 
-        : esc(r.name);
+        ? `<span class="att-name-strong" style="color:${hlColor}">${esc(r.name)}</span><span class="att-live-tag" style="background:${hlColor}">AKTIF</span>` 
+        : `<span class="att-name-strong">${esc(r.name)}</span>`;
+
+      const shiftTxt = CODE_TO_LABEL[r.shift] || r.shift || '-';
+      const shiftHtml = shiftTxt !== '-' ? `<span class="att-shift-pill">${esc(shiftTxt)}</span>` : '<span class="att-dash">—</span>';
 
       tr.innerHTML = `
         ${checkboxTd}
-        <td>${fmtTs(r.ts)}</td>
-        <td>${statusLabel}</td>
-        <td>${r.nid}</td>
-        <td>${nameDisplay}</td>
-        <td>${r.title}</td>
-        <td>${r.company}</td>
-        <td>${CODE_TO_LABEL[r.shift] || r.shift || ''}</td>
-        <td>${r.note || ''}</td>
-        <td style="text-align:center">${delBtn}</td>`;
-      tb.appendChild(tr);
+        <td data-label="Waktu"><span class="att-mono">${fmtTs(r.ts)}</span></td>
+        <td data-label="Status">${statusBadge}</td>
+        <td data-label="NID"><span class="att-mono">${esc(r.nid || '-')}</span></td>
+        <td data-label="Nama">${nameDisplay}</td>
+        <td data-label="Jabatan"><span class="att-muted-val">${esc(r.title || '—')}</span></td>
+        <td data-label="Perusahaan"><span class="att-comp-val">${esc(r.company || '—')}</span></td>
+        <td data-label="Shift">${shiftHtml}</td>
+        <td data-label="Keterangan"><span class="att-note-val">${esc(r.note || '—')}</span></td>
+        <td data-label="Aksi" class="td-act">${delBtn}</td>`;
+      frag.appendChild(tr);
     });
-    $('#btnExportAtt').dataset.count = rows.length;
+    tb.innerHTML = '';
+    tb.appendChild(frag);
+
+    const expBtn = $('#btnExportAtt');
+    if (expBtn) expBtn.dataset.count = rows.length;
 
     // Reset selection state on re-render
     const cbAll = $('#cbSelectAllAtt');
@@ -3984,7 +4138,10 @@ function fs(btnSel, targetSel) {
       btn.disabled = false;
     }
   });
-  $('#btnExportAtt')?.addEventListener('click', () => {
+  $('#btnExportAtt')?.addEventListener('click', async () => {
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { toast('Library Excel gagal dimuat.'); return; }
+    }
     // USE SHARED FILTER FUNCTION so export matches display
     const rows = getFilteredAttendanceRows().map(r => ({
       Waktu: fmtTs(r.ts),
@@ -4075,8 +4232,14 @@ function fs(btnSel, targetSel) {
     const id = mp.value;
     const [yy, mm] = id.split('-').map(Number); const dim = daysIn(yy, mm - 1);
     ensureMonth(id);
-    const head = [...Array(dim)].map((_, i) => { const d = new Date(yy, mm - 1, i + 1); const wd = d.toLocaleDateString('id-ID', { weekday: 'short' }); return `<th>${i + 1}<br><small>${wd}</small></th>`; }).join('');
-    host.innerHTML = `<thead><tr><th style="min-width:80px">Grup</th>${head}</tr></thead><tbody></tbody>`;
+    const head = [...Array(dim)].map((_, i) => {
+      const d = new Date(yy, mm - 1, i + 1);
+      const dayOfWeek = d.getDay();
+      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+      const wd = d.toLocaleDateString('id-ID', { weekday: 'short' });
+      return `<th class="${isWeekend ? 'sched-weekend' : ''}"><span class="sched-dnum">${i + 1}</span><small class="sched-wd">${wd}</small></th>`;
+    }).join('');
+    host.innerHTML = `<thead><tr><th class="sched-sticky-col">Grup</th>${head}</tr></thead><tbody></tbody>`;
     const tb = host.querySelector('tbody');
     // Dropdown options = shift assignments (Pagi, Sore, Malam, Libur, Daytime)
     const SCHED_OPTIONS = [
@@ -4091,28 +4254,32 @@ function fs(btnSel, targetSel) {
     // Rows = Groups (A, B, C, D, DAYTIME)
     GROUP_KEYS.forEach(groupName => {
       const tr = document.createElement('tr');
-      let cells = `<td><b>${esc(groupName)}</b></td>`;
+      const gLabel = groupName === 'DAYTIME' ? 'Daytime' : `Grup ${groupName}`;
+      let cells = `<td class="sched-sticky-col"><span class="sched-group-tag">${esc(gLabel)}</span></td>`;
       for (let d = 1; d <= dim; d++) {
-        cells += `<td><select class="sched" data-group="${groupName}" data-day="${d}" title="Jadwal Grup ${groupName} tgl ${d}">${optsHtml}</select></td>`;
+        const dayOfWeek = new Date(yy, mm - 1, d).getDay();
+        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+        cells += `<td class="${isWeekend ? 'sched-weekend' : ''}"><select class="sched" data-group="${groupName}" data-day="${d}" title="Jadwal Grup ${groupName} tgl ${d}">${optsHtml}</select></td>`;
       }
       tr.innerHTML = cells; tb.appendChild(tr);
     });
-    // Set values
+    // Set values + color-code via data-val
     host.querySelectorAll('select.sched').forEach(s => {
       const group = s.dataset.group, day = s.dataset.day;
       if (sched[id] && sched[id][group] && sched[id][group][day]) {
         let val = sched[id][group][day];
-        // Migrate old group codes to shift codes
         if (val === 'A') val = 'P';
         if (val === 'B') val = 'S';
         if (val === 'C') val = 'M';
         if (val === 'D') val = 'OFF';
         s.value = val;
       }
+      s.dataset.val = s.value || '';
     });
     tb.querySelectorAll('select.sched').forEach(sel => {
       sel.addEventListener('change', e => {
         const group = e.target.dataset.group, day = +e.target.dataset.day, val = e.target.value;
+        e.target.dataset.val = val || '';
         const monthId = $('#schedMonth').value;
         ensureMonth(monthId);
         if (!sched[monthId][group]) sched[monthId][group] = {};
@@ -4169,7 +4336,10 @@ function fs(btnSel, targetSel) {
     const id = $('#schedMonth').value; if (!id) return;
     if (confirm('Kosongkan jadwal untuk bulan ini?')) { sched[id] = {}; save(LS_SCHED, sched); syncGlobals(); renderSchedTable(); toast('Bulan dikosongkan.'); renderCurrentShiftPanel(); }
   });
-  $('#btnSchedDownload')?.addEventListener('click', () => {
+  $('#btnSchedDownload')?.addEventListener('click', async () => {
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { toast('Library Excel gagal dimuat.'); return; }
+    }
     const id = $('#schedMonth').value || monthKey(new Date()); const [yy, mm] = id.split('-').map(Number); const dim = daysIn(yy, mm - 1); ensureMonth(id);
     const rows = GROUP_KEYS.map(group => {
       const row = { Grup: group };
@@ -4186,6 +4356,9 @@ function fs(btnSel, targetSel) {
   $('#btnSchedImport')?.addEventListener('click', () => $('#fileImportSched').click());
   $('#fileImportSched')?.addEventListener('change', async ev => {
     const file = ev.target.files[0]; if (!file) return;
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { toast('Library Excel gagal dimuat.'); return; }
+    }
     const id = $('#schedMonth').value || monthKey(new Date()); const [yy, mm] = id.split('-').map(Number); const dim = daysIn(yy, mm - 1); ensureMonth(id);
     const data = await file.arrayBuffer(); const wb = XLSX.read(data); const ws = wb.Sheets[wb.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
@@ -4244,14 +4417,12 @@ function fs(btnSel, targetSel) {
     }
   }
 
-  // ===== LIVE CIRCLE di kanan hasil scan =====
+  // ===== LIVE CIRCLE di kanan hasil scan (nonaktif - scan dialihkan ke scan.html) =====
   function ensureScanLiveCircle() { return; } // DISABLED
   function updateScanLiveCircle(pulse = false) { return; } // DISABLED
-  window.addEventListener('attendance:update', () => { updateScanLiveCircle(true); renderScanStats(); });
 
-  // ===== Init page sections =====
-  function renderScanPage() { renderScanTable(); renderScanPreview(null, null); renderNewsWidgets(); ensureScanLiveCircle(); updateScanLiveCircle(false); renderScanStats(); if (typeof renderMobileScanUI === 'function') renderMobileScanUI(); }
-  renderEmployees(); renderDashboard(); renderScanPage(); renderLatest();
+  // ===== Init page sections (route aktif di-render oleh appRoute, hindari render berulang saat boot) =====
+  function renderScanPage() { return; }
 
   const routeShifts = $('#route-shifts');
   if (routeShifts && !routeShifts.classList.contains('hidden')) {
@@ -4267,7 +4438,6 @@ function fs(btnSel, targetSel) {
 
   // periodic
   window.addEventListener('attendance:update', renderLiveCompanyStats);
-  setInterval(() => { updateScanLiveCircle(false); renderScanStats(); }, 15000);
 
   // ===== Education Logic (Migrated) =====
   // LS_EDU, loadEdu, saveEdu moved to top
@@ -4393,11 +4563,16 @@ function fs(btnSel, targetSel) {
     if (hostStandalone) hostStandalone.innerHTML = html;
     if (rc) rc.setAttribute('data-has-edu', '1');
 
-    // Inisiasi animasi
+    // Inisiasi animasi dengan lifecycle bersih (anti memory/rAF leak & anti layout thrashing)
     setTimeout(() => {
-        if (!window.eduMarqueeReqs) window.eduMarqueeReqs = [];
-        window.eduMarqueeReqs.forEach(req => cancelAnimationFrame(req));
-        window.eduMarqueeReqs = [];
+        if (window._eduMarqueeCtrls && window._eduMarqueeCtrls.length) {
+            window._eduMarqueeCtrls.forEach(c => {
+                c.active = false;
+                if (c.rafId) cancelAnimationFrame(c.rafId);
+                if (c.observer) c.observer.disconnect();
+            });
+        }
+        window._eduMarqueeCtrls = [];
 
         const containers = document.querySelectorAll('.edu-marquee-container');
         containers.forEach(container => {
@@ -4405,14 +4580,15 @@ function fs(btnSel, targetSel) {
             if (!track) return;
             
             let scrollY = 0;
-            const speed = 0.5; // Kecepatan gulir lambat
+            let halfHeight = track.scrollHeight / 2;
+            const speed = 0.5;
             let paused = false;
 
             container.addEventListener('mouseenter', () => paused = true);
             container.addEventListener('mouseleave', () => paused = false);
-            container.addEventListener('touchstart', () => paused = true);
-            container.addEventListener('touchend', () => paused = false);
-            container.addEventListener('touchcancel', () => paused = false);
+            container.addEventListener('touchstart', () => paused = true, { passive: true });
+            container.addEventListener('touchend', () => paused = false, { passive: true });
+            container.addEventListener('touchcancel', () => paused = false, { passive: true });
 
             // Observer untuk "kembangan" (bloom effect) di tengah
             const observer = new IntersectionObserver((entries) => {
@@ -4431,27 +4607,28 @@ function fs(btnSel, targetSel) {
 
             track.querySelectorAll('.marquee-item').forEach(el => observer.observe(el));
 
+            const ctrl = { active: true, rafId: 0, observer };
+            window._eduMarqueeCtrls.push(ctrl);
+
             function animate() {
-                if (!paused) {
-                    let currentHeight = track.scrollHeight / 2;
-                    if (currentHeight > 0) {
-                        scrollY += speed;
-                        if (scrollY >= currentHeight) {
-                            scrollY = 0; // Reset ke awal tanpa ketahuan (seamless loop)
+                if (!ctrl.active) return;
+                if (!document.hidden && !paused) {
+                    const dash = document.getElementById('route-dashboard');
+                    if (!dash || !dash.classList.contains('hidden')) {
+                        if (halfHeight <= 0) halfHeight = track.scrollHeight / 2;
+                        if (halfHeight > 0) {
+                            scrollY += speed;
+                            if (scrollY >= halfHeight) {
+                                scrollY = 0;
+                            }
+                            track.style.transform = `translateY(-${scrollY}px)`;
                         }
-                        track.style.transform = `translateY(-${scrollY}px)`;
                     }
                 }
-                const reqId = requestAnimationFrame(animate);
-                if (!window.eduMarqueeReqs.includes(reqId)) {
-                    // Update the last saved ID for this container (approximated by keeping track of all active ones)
-                    // It's safe to just push since we only add it once per loop, but let's just push on the first frame
-                }
-                // To keep it simple, we push the initial ones and rely on the fact that they cancel
+                ctrl.rafId = requestAnimationFrame(animate);
             }
             
-            const initialReqId = requestAnimationFrame(animate);
-            window.eduMarqueeReqs.push(initialReqId);
+            ctrl.rafId = requestAnimationFrame(animate);
         });
     }, 100);
   }
@@ -4690,7 +4867,10 @@ function fs(btnSel, targetSel) {
     }
   }
   // ===== EXPORT EXCEL =====
-  window.exportExcel = function () {
+  window.exportExcel = async function () {
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { console.error(e); }
+    }
     if (typeof XLSX === 'undefined') {
       toast("Library Excel belum dimuat. Periksa koneksi internet.");
       return;
@@ -4839,6 +5019,9 @@ function fs(btnSel, targetSel) {
         return;
       }
 
+      if (!window.jspdf && typeof window.ensureJsPDF === 'function') {
+        try { await window.ensureJsPDF(); } catch (e) { console.error(e); }
+      }
       if (!window.jspdf) {
         if (window.toast) toast("Library PDF belum dimuat.");
         return;
@@ -4950,6 +5133,9 @@ function fs(btnSel, targetSel) {
         }
 
         // 3. Prepare PDF
+        if (!window.jspdf && typeof window.ensureJsPDF === 'function') {
+          await window.ensureJsPDF();
+        }
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF('l', 'mm', 'a4'); // Landscape
 
@@ -5425,6 +5611,9 @@ function fs(btnSel, targetSel) {
           return;
         }
 
+        if (!window.jspdf && typeof window.ensureJsPDF === 'function') {
+          await window.ensureJsPDF();
+        }
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF('l', 'mm', 'a4');
 
@@ -5518,17 +5707,11 @@ function fs(btnSel, targetSel) {
       try {
         console.log(`Fetch History: ${new Date(startMs).toLocaleDateString()} - ${new Date(endMs).toLocaleDateString()}`);
 
-        // Fetch Attendance
-        const { data: atts } = await window.sb.from('attendance')
-          .select('*')
-          .gte('ts', startMs)
-          .lte('ts', endMs);
-
-        // Fetch Breaks
-        const { data: brks } = await window.sb.from('breaks')
-          .select('*')
-          .gte('ts', startMs)
-          .lte('ts', endMs);
+        // Fetch Attendance & Breaks in parallel
+        const [{ data: atts }, { data: brks }] = await Promise.all([
+          window.sb.from('attendance').select('*').gte('ts', startMs).lte('ts', endMs),
+          window.sb.from('breaks').select('*').gte('ts', startMs).lte('ts', endMs)
+        ]);
 
         // Merge to window.attendance
         if (atts || brks) {
@@ -5754,52 +5937,55 @@ function fs(btnSel, targetSel) {
       filtered.sort((a, b) => b.ts - a.ts);
 
       // --- F. RENDER ---
+      updateAttKpis(filtered);
+
       if (filtered.length === 0) {
-        tableBody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:20px;" class="muted">Tidak ada data ditemukan.</td></tr>';
+        tableBody.innerHTML = '<tr><td colspan="10" class="att-empty-cell">Tidak ada data ditemukan.</td></tr>';
+        window.lastReportData = [];
         return;
       }
 
+      // Build O(1) employee map by NID
+      const empByNid = new Map();
+      (window.employees || []).forEach(e => { if (e.nid) empByNid.set(e.nid, e); });
+
+      const icoEdit = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>`;
+      const icoDel = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>`;
+
       tableBody.innerHTML = filtered.map(r => {
-        const rowClass = r.isGhost ? 'style="background-color:#fef2f2"' : ''; // Red tint for absent
-        // STATUS badge: tampilkan badge Terlambat di samping badge Masuk jika late === true
-        const statusBadge = r.isGhost
-          ? `<span class="badge danger">Tanpa Keterangan</span>`
-          : r.status === 'datang'
-            ? (r.late
-              ? `<span class="badge danger">Masuk</span>&nbsp;<span class="badge warning" style="font-size:0.78rem;">Terlambat</span>`
-              : `<span class="badge success">Masuk</span>`)
-            : r.status === 'break_out'
-              ? `<span class="badge warning">Istirahat</span>`
-              : `<span class="badge">Pulang</span>`;
+        const rowClass = r.isGhost ? 'class="att-row-absent"' : '';
+        const statusBadge = buildAttStatusBadge(r);
+        const empMaster = empByNid.get(r.nid);
+        const sNid = esc(r.nid || '-');
+        const sName = esc(empMaster?.name || r.name || '-');
+        const sTitle = esc(empMaster?.title || r.title || '—');
+        const sComp = esc(empMaster?.company || r.company || '—');
+        const rawShift = empMaster?.shift || r.shift || '-';
+        const sShift = rawShift !== '-' ? `<span class="att-shift-pill">${esc(CODE_TO_LABEL[rawShift] || rawShift)}</span>` : '<span class="att-dash">—</span>';
+        const sNote = esc(r.note || '—');
 
-        const lateBadge = ''; // Badge Terlambat sudah ditampilkan di STATUS, tidak perlu duplikasi di KETERANGAN
-        const noteAndLate = `<div>${r.note || '-'}${lateBadge}</div>`;
+        const checkboxTd = r.isGhost
+          ? `<td class="td-cb"></td>`
+          : `<td class="td-cb"><input type="checkbox" class="cb-att-row" data-ts="${r.ts}"></td>`;
 
-        // Use safe access for properties
-        // FIX: Lookup employee master data to ensure fields are populated
-        const empMaster = window.employees?.find(e => e.nid === r.nid);
-        const sNid = r.nid || '-';
-        const sName = empMaster?.name || r.name || '-';
-        const sTitle = empMaster?.title || r.title || '-';
-        const sComp = empMaster?.company || r.company || '-';
-        const sShift = empMaster?.shift || r.shift || '-';
-
-        const checkboxTd = r.isGhost ? `<td style="width:40px; min-width:40px; max-width:40px; text-align: center; padding: 4px;"></td>` : `<td style="width:40px; min-width:40px; max-width:40px; text-align: center; padding: 4px;"><input type="checkbox" class="cb-att-row" data-ts="${r.ts}"></td>`;
+        const actHtml = r.isGhost ? '' : `
+          <div class="att-row-actions">
+            <button type="button" class="btn small att-act-btn act-edit" data-act="edit-att" title="Edit Data">${icoEdit}</button>
+            <button type="button" class="btn small att-act-btn act-del" onclick="deleteAttendance(${r.ts})" title="Hapus Data">${icoDel}</button>
+          </div>`;
 
         return `
-        <tr ${rowClass}>
+        <tr ${rowClass} data-ts="${r.ts}">
            ${checkboxTd}
-           <td>${fmtTs(r.ts)}</td>
-           <td>${statusBadge}</td>
-           <td>${sNid}</td>
-           <td><b>${sName}</b></td>
-           <td>${sTitle}</td>
-           <td>${sComp}</td>
-           <td>${sShift}</td>
-           <td>${noteAndLate}</td>
-           <td style="text-align:right">
-             ${!r.isGhost ? `<button class="btn small danger" onclick="deleteAttendance(${r.ts})">Hapus</button>` : ''}
-           </td>
+           <td data-label="Waktu"><span class="att-mono">${fmtTs(r.ts)}</span></td>
+           <td data-label="Status">${statusBadge}</td>
+           <td data-label="NID"><span class="att-mono">${sNid}</span></td>
+           <td data-label="Nama"><span class="att-name-strong">${sName}</span></td>
+           <td data-label="Jabatan"><span class="att-muted-val">${sTitle}</span></td>
+           <td data-label="Perusahaan"><span class="att-comp-val">${sComp}</span></td>
+           <td data-label="Shift">${sShift}</td>
+           <td data-label="Keterangan"><span class="att-note-val">${sNote}</span></td>
+           <td data-label="Aksi" class="td-act">${actHtml}</td>
         </tr>
       `;
       }).join('');
@@ -5816,10 +6002,13 @@ function fs(btnSel, targetSel) {
     }
 
     // Override Export
-    window.exportExcel = function () {
+    window.exportExcel = async function () {
       const data = window.lastReportData || attendance; // Fallback to all if no search done
       if (!data || data.length === 0) { toast('Tidak ada data untuk diexport.'); return; }
 
+      if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+        try { await window.ensureXLSX(); } catch (e) { console.error(e); }
+      }
       if (typeof XLSX === 'undefined') { toast('Library Excel belum siap.'); return; }
 
       const curTime = new Date().toISOString().replace(/[:.]/g, '-');
@@ -6233,7 +6422,10 @@ function fs(btnSel, targetSel) {
   // Action: Delete Inventory
   // Action: Delete Inventory
   // Action: Excel Template Download
-  window.downloadInventoryTemplate = function () {
+  window.downloadInventoryTemplate = async function () {
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { console.error(e); }
+    }
     if (typeof XLSX === 'undefined') { alert('Library Excel belum dimuat.'); return; }
 
     // 1. Define Headers & Example
@@ -6256,6 +6448,9 @@ function fs(btnSel, targetSel) {
   // Action: Import Excel
   window.importInventoryExcel = async function (input) {
     if (!input.files || input.files.length === 0) return;
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { console.error(e); }
+    }
     if (typeof XLSX === 'undefined') { alert('Library Excel belum dimuat.'); return; }
 
     const file = input.files[0];
@@ -6381,7 +6576,11 @@ function fs(btnSel, targetSel) {
 
 
   // Action: Export Inventory PDF
-  window.exportInventoryPDF = function () {
+  window.exportInventoryPDF = async function () {
+    if (!window.jspdf && typeof window.ensureJsPDF === 'function') {
+      try { await window.ensureJsPDF(); } catch (e) { console.error(e); }
+    }
+    if (!window.jspdf) { alert('Library PDF belum dimuat.'); return; }
     const data = inventoryData; // Uses global filtered/active data if possible, or just all
     // Note: ideally we should respect the current filter. 
     // Let's re-run filter logic or assumes inventoryData is valid.
@@ -6951,14 +7150,9 @@ function fs(btnSel, targetSel) {
   window.showEmployeeDetail = showEmployeeDetail;
 
   // === NEW: Mobile Dashboard Renderer (Gen 2 UI) ===
-  // === NEW: Mobile Dashboard Renderer (Gen 2 UI) ===
   window.renderMobileDashboard = function (isRetry = false) {
-    // Debug Log
-    console.log('[MobDash] Render Triggered', {
-      attendance: window.attendance?.length,
-      employees: window.employees?.length,
-      retry: isRetry
-    });
+    // Skip mobile dashboard rendering on desktop viewport (hidden via CSS >768px)
+    if (window.innerWidth > 768) return;
 
     // 1. Update Active On-Site Count (Realtime Estimate)
     if (!window.attendance || window.attendance.length === 0) {
@@ -6987,8 +7181,6 @@ function fs(btnSel, targetSel) {
         void elCount.offsetWidth;
         elCount.classList.add('bump');
       }
-    } else {
-      console.warn('[MobDash] Hero Count Element NOT FOUND: heroActiveCount_v2');
     }
 
     // Sync to small stat card
@@ -7037,36 +7229,35 @@ function fs(btnSel, targetSel) {
       if (lbPct) lbPct.textContent = rate + '%';
       if (lbTot) lbTot.textContent = total;
 
-      // Render Chart
+      // Update Chart in-place (avoid destroy/recreate flicker & overhead)
       if (window.Chart) {
-        const existingChart = Chart.getChart(cvs);
-        if (existingChart) {
-          try { existingChart.destroy(); } catch (e) { }
+        const existingChart = Chart.getChart(cvs) || window.mobChartInstance;
+        if (existingChart && existingChart.canvas === cvs) {
+          existingChart.data.datasets[0].data = [cntOntime, cntLate];
+          existingChart.update('none');
+          window.mobChartInstance = existingChart;
+        } else {
+          if (existingChart) { try { existingChart.destroy(); } catch (e) { } }
+          window.mobChartInstance = new Chart(cvs, {
+            type: 'doughnut',
+            data: {
+              labels: ['Hadir (Ontime)', 'Terlambat'],
+              datasets: [{
+                data: [cntOntime, cntLate],
+                backgroundColor: ['#22c55e', '#ef4444'],
+                borderWidth: 0,
+              }]
+            },
+            options: {
+              responsive: true,
+              cutout: '75%',
+              plugins: { legend: { display: false }, tooltip: { enabled: false } },
+              maintainAspectRatio: false,
+              animation: { duration: 600 }
+            }
+          });
         }
-        if (window.mobChartInstance) {
-          try { window.mobChartInstance.destroy(); } catch (e) { } // Destroy safely before re-render
-        }
-        window.mobChartInstance = new Chart(cvs, {
-          type: 'doughnut',
-          data: {
-            labels: ['Hadir (Ontime)', 'Terlambat'],
-            datasets: [{
-              data: [cntOntime, cntLate],
-              backgroundColor: ['#22c55e', '#ef4444'],
-              borderWidth: 0,
-            }]
-          },
-          options: {
-            responsive: true,
-            cutout: '75%',
-            plugins: { legend: { display: false }, tooltip: { enabled: false } },
-            maintainAspectRatio: false,
-            animation: { duration: 800 }
-          }
-        });
       }
-    } else {
-      console.warn('[MobDash] Stats Elements Missing (v2)');
     }
 
     // 4. Update Live Presence Grid (Footer)
@@ -7078,23 +7269,23 @@ function fs(btnSel, targetSel) {
   // === NEW: Render Company Presence (Mobile) ===
   window.renderCompanyPresenceMobile = function () {
     const grid = document.getElementById('companyPresenceGridMobile');
-    if (!grid) return;
+    if (!grid || window.innerWidth > 768) return;
 
-    // 1. Calculate Active Per Company
+    // 1. Calculate Active Per Company (O(1) map lookup)
     const rollingStart = Date.now() - (24 * 60 * 60 * 1000);
     const activeMap = new Map(); // NID -> Status
 
-    // Get latest status for everyone in last 24h
     attendance.filter(a => a.ts >= rollingStart)
       .sort((a, b) => a.ts - b.ts)
       .forEach(r => activeMap.set(r.nid, r.status));
 
-    const companyCounts = {};
+    const empByNid = new Map();
+    employees.forEach(e => { if (e.nid) empByNid.set(e.nid, e); });
 
-    // Iterate active employees
+    const companyCounts = {};
     activeMap.forEach((status, nid) => {
       if (status === 'datang' || status === 'break_in') {
-        const emp = employees.find(e => e.nid === nid);
+        const emp = empByNid.get(nid);
         if (emp) {
           const comp = emp.company || 'Lainnya';
           companyCounts[comp] = (companyCounts[comp] || 0) + 1;
@@ -7258,7 +7449,10 @@ function fs(btnSel, targetSel) {
   }
 
   // === FITUR BARU: DOWNLOAD REPORT ABSENSI HARI INI (UNTUK SECURITY) ===
-  window.downloadTodayScanReport = function() {
+  window.downloadTodayScanReport = async function() {
+    if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+      try { await window.ensureXLSX(); } catch (e) { console.error(e); }
+    }
     if (typeof XLSX === 'undefined') {
       if (typeof Swal !== 'undefined') {
         Swal.fire({ title: 'Error', text: 'Library Excel belum siap.', icon: 'error' });

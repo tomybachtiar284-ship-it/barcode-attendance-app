@@ -6,22 +6,20 @@
   <title>Digital Twin Scanner Interface</title>
 
   <!-- CSS & Fonts -->
-  <link rel="stylesheet" href="scan-styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="scan-styles.css?v=perf_v3" />
   
-  <!-- Supabase -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  
-  <!-- SweetAlert2 untuk notifikasi elegan -->
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-  
-  <!-- SheetJS untuk ekspor Excel -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Supabase & SweetAlert2 (non-blocking defer; XLSX dimuat on-demand saat unduh laporan) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11" defer></script>
 </head>
 <body>
 
   <!-- Overlay untuk Foto Karyawan -->
   <div id="employeePhotoOverlay">
-    <img id="overlayPhoto" class="emp-photo" src="assets/dummy-avatar.png" alt="Foto">
+    <img id="overlayPhoto" class="emp-photo" src="assets/no-photo.svg" alt="Foto">
     <div id="overlayName" class="emp-name">NAMA KARYAWAN</div>
     <div id="overlayStatus" class="emp-status">MASUK - TEPAT WAKTU</div>
   </div>
@@ -44,7 +42,7 @@
       </div>
 
       <div class="header-right">
-        <button id="btnMainMenu" class="btn-nav-action btn-nav-success" onclick="window.location.href='index.html'">
+        <button id="btnMainMenu" class="btn-nav-action btn-nav-success" onclick="window.location.href='index.html?route=dashboard'">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
             <polyline points="9 22 9 12 15 12 15 22"></polyline>
@@ -222,46 +220,49 @@
   </div>
 
   <!-- Scripts -->
-  <script src="config.local.js"></script>
-  <script src="js/db.js"></script>
+  <script src="config.local.js" defer></script>
+  <script src="js/db.js?v=perf_v2" defer></script>
   <script>
-    // Pastikan user sudah login & memiliki hak akses
-    const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-    
-    if (window.supabase && window.SA_SUPABASE_URL) {
-        const sbClient = window.supabase.createClient(window.SA_SUPABASE_URL, window.SA_SUPABASE_ANON, {
-            auth: { storage: window.sessionStorage }
-        });
-        sbClient.auth.getSession().then(({data}) => {
-            if (!data.session) {
-                if (!isLocal) {
-                    window.location.replace('login.html?redirect=scan.html');
-                } else {
-                    if (!sessionStorage.getItem('SA_USER_ROLE')) {
-                        sessionStorage.setItem('SA_USER_ROLE', 'admin');
-                    }
-                }
-            } else {
-                const role = data.session.user?.user_metadata?.role || 'admin';
-                sessionStorage.setItem('SA_USER_ROLE', role);
-                
-                // Batasi akses scanner hanya untuk admin dan security
-                if (role !== 'admin' && role !== 'security') {
-                    alert('Akses Ditolak: Role Anda tidak diizinkan menggunakan halaman scanner.');
-                    window.location.replace('index.html?route=inventory');
-                }
-            }
-        });
-    } else {
-        if (!isLocal) {
-            window.location.replace('login.html?redirect=scan.html');
-        } else {
-            if (!sessionStorage.getItem('SA_USER_ROLE')) {
-                sessionStorage.setItem('SA_USER_ROLE', 'admin');
-            }
-        }
-    }
+    // Pastikan user sudah login & memiliki hak akses (reuse single client instance)
+    document.addEventListener('DOMContentLoaded', () => {
+      const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      
+      if (window.supabase && window.SA_SUPABASE_URL) {
+          const sbClient = window.sb || window.supabase.createClient(window.SA_SUPABASE_URL, window.SA_SUPABASE_ANON, {
+              auth: { storage: window.sessionStorage }
+          });
+          window.sb = sbClient;
+          sbClient.auth.getSession().then(({data}) => {
+              if (!data.session) {
+                  if (!isLocal) {
+                      window.location.replace('login.html?redirect=scan.html');
+                  } else {
+                      if (!sessionStorage.getItem('SA_USER_ROLE')) {
+                          sessionStorage.setItem('SA_USER_ROLE', 'admin');
+                      }
+                  }
+              } else {
+                  const role = data.session.user?.user_metadata?.role || 'admin';
+                  sessionStorage.setItem('SA_USER_ROLE', role);
+                  
+                  // Batasi akses scanner hanya untuk admin dan security
+                  if (role !== 'admin' && role !== 'security') {
+                      alert('Akses Ditolak: Role Anda tidak diizinkan menggunakan halaman scanner.');
+                      window.location.replace('index.html?route=inventory');
+                  }
+              }
+          });
+      } else {
+          if (!isLocal) {
+              window.location.replace('login.html?redirect=scan.html');
+          } else {
+              if (!sessionStorage.getItem('SA_USER_ROLE')) {
+                  sessionStorage.setItem('SA_USER_ROLE', 'admin');
+              }
+          }
+      }
+    });
   </script>
-  <script src="scan_logic.js"></script>
+  <script src="scan_logic.js?v=perf_v2" defer></script>
 </body>
 </html>

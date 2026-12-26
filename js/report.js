@@ -31,15 +31,11 @@
                 const btn = document.getElementById('btnRouteGeneral'); // heuristic button
                 // console.log('Fetching 30 days history for report...');
                 try {
-                    // Fetch Attendance
-                    const { data: atts } = await window.sb.from('attendance')
-                        .select('*')
-                        .gte('ts', thirtyDaysAgo); // >= 30 days ago
-
-                    // Fetch Breaks
-                    const { data: brks } = await window.sb.from('breaks')
-                        .select('*')
-                        .gte('ts', thirtyDaysAgo);
+                    // Fetch Attendance & Breaks in parallel
+                    const [{ data: atts }, { data: brks }] = await Promise.all([
+                        window.sb.from('attendance').select('*').gte('ts', thirtyDaysAgo),
+                        window.sb.from('breaks').select('*').gte('ts', thirtyDaysAgo)
+                    ]);
 
                     if (atts || brks) {
                         const newItems = [];
@@ -922,6 +918,9 @@
         const allAtt = window.attendance || [];
         const personalAtt = allAtt.filter(a => a.nid === selectedNid && a.ts >= startMs && a.ts <= endMs);
 
+        if (!window.jspdf && typeof window.ensureJsPDF === 'function') {
+            try { await window.ensureJsPDF(); } catch (e) { console.error(e); }
+        }
         const { jsPDF } = window.jspdf || {};
         if (!jsPDF) {
             alert("Library jsPDF belum dimuat.");

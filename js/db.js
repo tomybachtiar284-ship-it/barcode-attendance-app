@@ -33,8 +33,12 @@ async function checkConn() {
             console.warn('Supabase creds missing in config.local.js');
             return false;
         }
-        sb = createClient(url, key, { auth: { storage: window.sessionStorage } });
-        window.sb = sb;
+        if (window.sb) {
+            sb = window.sb;
+        } else {
+            sb = createClient(url, key, { auth: { storage: window.sessionStorage } });
+            window.sb = sb;
+        }
 
         const { error } = await (window.sb || sb).from('attendance').select('count', { count: 'exact', head: true });
         if (error) throw error;
@@ -258,12 +262,28 @@ async function pushSched(monthId) {
     }
 }
 
-// === PULL ALL (Server sebagai sumber kebenaran) ===
+// === PULL ALL (Server sebagai sumber kebenaran — Parallel Fetch untuk kecepatan) ===
 async function pullAll() {
-    if (!(window.sb || sb)) return;
+    const client = window.sb || sb;
+    if (!client) return;
+
+    const since = Date.now() - (3 * 24 * 3600 * 1000);
+    const m = typeof monthKey !== 'undefined' ? monthKey(new Date()) : (new Date().toISOString().substring(0, 7));
+
+    // Tarik seluruh tabel secara paralel (1 round-trip, bukan 8 berurutan)
+    const [empRes, attRes, brkRes, newsRes, eduRes, invRes, shRes, scRes] = await Promise.all([
+        client.from('employees').select('*'),
+        client.from('attendance').select('*').gte('ts', since),
+        client.from('breaks').select('*').gte('ts', since),
+        client.from('news').select('*'),
+        client.from('education').select('*'),
+        client.from('inventory').select('*'),
+        client.from('shifts').select('*'),
+        client.from('shift_monthly').select('*').eq('month', m).single()
+    ]);
 
     // Employees
-    const { data: emps } = await (window.sb || sb).from('employees').select('*');
+    const emps = empRes?.data;
     if (emps && emps.length > 0) {
         window.employees = emps.map(x => ({
             nid: x.nid, name: x.name, title: x.title, company: x.company,
@@ -279,10 +299,9 @@ async function pullAll() {
         }
     }
 
-    // Attendance (3 hari terakhir) - SERVER adalah sumber kebenaran
-    const since = Date.now() - (3 * 24 * 3600 * 1000);
-    const { data: atts } = await (window.sb || sb).from('attendance').select('*').gte('ts', since);
-    const { data: brks } = await (window.sb || sb).from('breaks').select('*').gte('ts', since);
+    // Attendance & Breaks (3 hari terakhir) - SERVER adalah sumber kebenaran
+    const atts = attRes?.data;
+    const brks = brkRes?.data;
 
     const parseSbTs = (v) => {
         if (typeof v === 'number') return v;
@@ -323,7 +342,7 @@ async function pullAll() {
     localStorage.setItem('SA_ATTENDANCE', JSON.stringify(window.attendance));
 
     // News - server sebagai sumber kebenaran
-    const { data: nws } = await (window.sb || sb).from('news').select('*');
+    const nws = newsRes?.data;
     if (nws) {
         window.news = nws.map(x => ({ ts: x.ts, title: x.title, body: x.body, link: x.link }))
                         .sort((a, b) => b.ts - a.ts);
@@ -331,7 +350,7 @@ async function pullAll() {
     }
 
     // Education - server sebagai sumber kebenaran
-    const { data: edus } = await (window.sb || sb).from('education').select('*');
+    const edus = eduRes?.data;
     if (edus) {
         const eduList = edus.map(x => ({ id: x.id, ts: x.ts, title: x.title, body: x.body, img: x.img }));
         window.eduData = eduList;
@@ -339,7 +358,7 @@ async function pullAll() {
     }
 
     // Inventory - server sebagai sumber kebenaran
-    const { data: invs } = await (window.sb || sb).from('inventory').select('*');
+    const invs = invRes?.data;
     if (invs) {
         window.inventoryData = invs.map(x => ({
             id: x.id, carrier: x.carrier, company: x.company, item: x.item,
@@ -351,7 +370,8 @@ async function pullAll() {
     }
 
     // Shifts - Fetch from dedicated table
-    const { data: shRows, error: shErr } = await (window.sb || sb).from('shifts').select('*');
+    const shRows = shRes?.data;
+    const shErr = shRes?.error;
     if (shErr) {
         console.error('Error fetching shifts:', shErr);
     } else if (shRows && shRows.length > 0) {
@@ -376,8 +396,7 @@ async function pullAll() {
     }
 
     // Schedule (bulan ini)
-    const m = typeof monthKey !== 'undefined' ? monthKey(new Date()) : (new Date().toISOString().substring(0, 7));
-    const { data: sc } = await (window.sb || sb).from('shift_monthly').select('*').eq('month', m).single();
+    const sc = scRes?.data;
     if (sc && sc.data) {
         window.sched = window.sched || {};
         window.sched[m] = sc.data;

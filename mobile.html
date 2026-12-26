@@ -18,7 +18,7 @@
     rel="stylesheet">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="styles.css?v=mobile_redesign_v1" />
+  <link rel="stylesheet" href="styles.css?v=perf_v2" />
   <style>
     /* Styling for Inventory, Latest Info, Education, Attendance & Employee Table Borders */
     #route-inventory table,
@@ -54,28 +54,22 @@
     }
   </style>
 
-  <!-- Libraries -->
-  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"
-    referrerpolicy="no-referrer"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
-  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/translation.js"></script>
-  <script src="config.local.js"></script>
+  <!-- Core Libraries (XLSX, jsPDF, QRCode, Html5Qrcode dimuat on-demand via js/utils.js agar ringan) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="js/translation.js?v=perf_v2" defer></script>
+  <script src="config.local.js" defer></script>
   <script>
     // Bersihkan sesi lama yang tidak aman
     localStorage.removeItem('SA_SESSION');
 
-    // Cek Sesi Supabase
+    // Cek Sesi Supabase (reuse single client instance)
     document.addEventListener("DOMContentLoaded", async () => {
       const url = window.SA_SUPABASE_URL || window.SUPABASE_URL;
       const key = window.SA_SUPABASE_ANON || window.SUPABASE_KEY;
       if (url && key && window.supabase) {
-        const sbClient = window.supabase.createClient(url, key, { auth: { storage: window.sessionStorage } });
+        const sbClient = window.sb || window.supabase.createClient(url, key, { auth: { storage: window.sessionStorage } });
+        window.sb = sbClient;
         const { data: { session }, error } = await sbClient.auth.getSession();
         if (error || !session) {
           if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
@@ -1383,6 +1377,9 @@
             <script>
               (function () {
                 function updateC() {
+                  if (document.hidden) return;
+                  var scanSec = document.getElementById('route-scan');
+                  if (scanSec && scanSec.classList.contains('hidden')) return;
                   var el = document.getElementById('liveClockMob');
                   if (el) el.innerText = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':');
                 }
@@ -2539,20 +2536,17 @@
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('companyLiveTime'); if (!el) return;
-      const tick = () => el.textContent = new Date().toLocaleTimeString();
+      const tick = () => {
+        if (document.hidden) return;
+        const dashRoute = document.getElementById('route-dashboard');
+        if (dashRoute && dashRoute.classList.contains('hidden')) return;
+        el.textContent = new Date().toLocaleTimeString();
+      };
       tick(); setInterval(tick, 1000);
     });
   </script>
 
-  <!-- DEDUPE judul statistik di Dashboard -->
-  <script>
-    document.addEventListener('DOMContentLoaded', () => {
-      const root = document.getElementById('route-dashboard'); if (!root) return;
-      const normalize = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
-      const dedupe = () => { const nodes = [...root.querySelectorAll('h1,h2,h3,.card-title,.card-title-light,b,strong,span,div')]; let kept = false; nodes.forEach(el => { const txt = normalize(el.textContent); if (txt.startsWith('statistik kehadiran')) { if (!kept) { kept = true } else { if (el.parentElement && el.parentElement.children.length === 1 && normalize(el.parentElement.textContent).startsWith('statistik kehadiran')) { el.parentElement.remove() } else { el.remove() } } } }) };
-      dedupe(); new MutationObserver(dedupe).observe(root, { childList: true, subtree: true });
-    });
-  </script>
+  <!-- DEDUPE judul statistik di Dashboard (DISABLED untuk mencegah loop DOM) -->
 
 
 
@@ -2584,6 +2578,7 @@
         return Math.min(3, today.length);
       }
       function setHeader() {
+        if (document.hidden) return;
         const c = computeCount();
         const count = document.getElementById('recentCount');
         if (count) { count.textContent = `(${c} terakhir hari ini)`; }
@@ -2594,11 +2589,11 @@
       setInterval(setHeader, 15000);
     })();
   </script>
-  <script src="js/report.js"></script>
-  <script src="js/utils.js"></script>
-  <script src="app.js"></script>
+  <script src="js/report.js?v=perf_v2" defer></script>
+  <script src="js/utils.js?v=perf_v2" defer></script>
+  <script src="app.js?v=perf_v2" defer></script>
   <!-- Standalone Mobile Stats (independent of app.js render chain) -->
-  <script src="mobile-stats.js?v=20260212f"></script>
+  <script src="mobile-stats.js?v=perf_v2" defer></script>
 
   <!-- EMERGENCY LOADER KILLER: If app.js fails, this forces the UI to show after 5s -->
   <script>
@@ -2610,7 +2605,6 @@
       }
     }, 4000);
   </script>
-</body>
 </body>
 
 </html>
