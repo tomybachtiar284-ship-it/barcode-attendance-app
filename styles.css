@@ -13434,6 +13434,221 @@ aside.sidebar .sidebar-unit-tag {
   }
 }
 
+/* ============================================================================
+   AREA 27: EXECUTIVE DASHBOARD — SOFT CORPORATE COLOR ACCENT SYSTEM (PLN NPS)
+   Distinct semantic tinted headers & subtle KPI card gradients so every panel
+   stands out clearly while keeping data bodies crisp, white, and easy to read.
+   ========================================================================== */
+
+/* 1. 4 KPI Cards — Subtle Semantic Background Gradients */
+#route-dashboard .dash-kpi-card.kpi-navy {
+  background: linear-gradient(135deg, #edf4fc 0%, #ffffff 72%);
+  border-color: #c7dcf0;
+  border-top: 3.5px solid #003a6b;
+}
+
+#route-dashboard .dash-kpi-card.kpi-cyan {
+  background: linear-gradient(135deg, #e5f6fe 0%, #ffffff 72%);
+  border-color: #b5e4fa;
+  border-top: 3.5px solid #00aeef;
+}
+
+#route-dashboard .dash-kpi-card.kpi-green {
+  background: linear-gradient(135deg, #e8fbf2 0%, #ffffff 72%);
+  border-color: #b3ebd0;
+  border-top: 3.5px solid #10b981;
+}
+
+#route-dashboard .dash-kpi-card.kpi-red {
+  background: linear-gradient(135deg, #fef0f0 0%, #ffffff 72%);
+  border-color: #fbcaca;
+  border-top: 3.5px solid #dc2626;
+}
+
+/* 2. Bento Row 1 Panel Color Identities */
+/* Shift Bertugas — PLN Deep Navy */
+#route-dashboard .dash-panel.dash-shift-panel {
+  border-color: #c7dbee;
+  border-top: 3.5px solid #003a6b;
+}
+
+#route-dashboard .dash-panel.dash-shift-panel .dash-panel-head {
+  background: linear-gradient(90deg, #dcebfa 0%, #eef6fd 65%, #f9fcff 100%);
+  border-bottom-color: #cce0f3;
+}
+
+#route-dashboard .dash-panel.dash-shift-panel .dash-shift-card,
+#route-dashboard .dash-panel.dash-shift-panel .shift-live-item {
+  background: linear-gradient(135deg, #f3f8fe 0%, #ffffff 100%);
+  border-color: #d0e2f4;
+  border-left: 3.5px solid #0066a1;
+}
+
+/* Kehadiran Perusahaan — PLN Signature Cyan */
+#route-dashboard #companyPresenceCard {
+  border-color: #b9e2f7;
+  border-top: 3.5px solid #00aeef;
+}
+
+#route-dashboard #companyPresenceCard .dash-panel-head {
+  background: linear-gradient(90deg, #daf3fe 0%, #edf9ff 65%, #f9fdff 100%);
+  border-bottom-color: #bfe6f8;
+}
+
+/* Clear Visual Distinction: Active Companies (>0) vs Zero Companies (0) */
+#route-dashboard .dash-comp-card.live {
+  background: linear-gradient(135deg, #ecf8ff 0%, #ffffff 78%) !important;
+  border-color: #bae3f8 !important;
+  border-left: 3.5px solid #00aeef !important;
+}
+
+#route-dashboard .dash-comp-card.live .name {
+  color: #002b54 !important;
+}
+
+#route-dashboard .dash-comp-card:not(.live) {
+  background: #f8fafc !important;
+  border-color: #e4ecf3 !important;
+  border-left: 3px solid #cbd5e1 !important;
+}
+
+#route-dashboard .dash-comp-card:not(.live) .name {
+  color: #475569 !important;
+}
+
+#route-dashboard .dash-comp-card:not(.live) .badge {
+  background: #e2e8f0 !important;
+  color: #64748b !important;
+}
+
+/* Top 10 Sering Terlambat — Semantic Crimson Rose */
+#route-dashboard .dash-panel.dash-chart-panel {
+  border-color: #f8cccc;
+  border-top: 3.5px solid #dc2626;
+}
+
+#route-dashboard .dash-panel.dash-chart-panel .dash-panel-head {
+  background: linear-gradient(90deg, #fee2e2 0%, #fef2f2 65%, #fffafa 100%);
+  border-bottom-color: #fecaca;
+}
+
+/* 3. Bento Row 2 Panel Color Identities */
+/* Kalender Bulan Ini — Executive Royal Blue */
+#route-dashboard #monthCalendarCard {
+  border-color: #c8d8f2;
+  border-top: 3.5px solid #1d4ed8;
+}
+
+#route-dashboard #monthCalendarCard .dash-panel-head {
+  background: linear-gradient(90deg, #e0ebff 0%, #eff5ff 65%, #f9fbff 100%);
+  border-bottom-color: #cedefa;
+}
+
+#route-dashboard #monthCalendarCard .dash-panel-title {
+  color: #1e3a8a;
+}
+
+/* Informasi Terbaru — PLN Gold / Warm Amber (Safety Notice) */
+#route-dashboard #newsCardDash {
+  border-color: #f3dca0;
+  border-top: 3.5px solid #eab308;
+}
+
+#route-dashboard #newsCardDash .dash-panel-head {
+  background: linear-gradient(90deg, #fef3c7 0%, #fffbeb 68%, #fffdf6 100%);
+  border-bottom-color: #fde68a;
+}
+
+#route-dashboard #newsCardDash .dash-panel-title {
+  color: #92400e;
+}
+
+#route-dashboard #newsCardDash .dash-link-btn {
+  border-color: #f3d27a;
+  color: #92400e;
+  background: #ffffff;
+}
+
+#route-dashboard #newsCardDash .dash-link-btn:hover {
+  background: #fef3c7;
+}
+
+#route-dashboard #newsGridDash .news-item,
+#route-dashboard #newsGridDash > div {
+  background: linear-gradient(135deg, #fffdf4 0%, #ffffff 100%);
+  border-left: 3.5px solid #f59e0b;
+}
+
+/* Education & K3L — Safety Emerald / Teal */
+#route-dashboard #recentEduPane {
+  border-color: #b4e6d5;
+  border-top: 3.5px solid #0d9488;
+}
+
+#route-dashboard #recentEduPane .dash-panel-head {
+  background: linear-gradient(90deg, #d1fae5 0%, #ecfdf5 68%, #f6fefb 100%);
+  border-bottom-color: #a7f3d0;
+}
+
+#route-dashboard #recentEduPane .dash-panel-title {
+  color: #065f46;
+}
+
+#route-dashboard #recentEduPane .dash-link-btn {
+  border-color: #99e2cc;
+  color: #065f46;
+  background: #ffffff;
+}
+
+#route-dashboard #recentEduPane .dash-link-btn:hover {
+  background: #d1fae5;
+}
+
+#route-dashboard #eduListRecent .edu-item {
+  border-left: 3px solid #14b8a6;
+  background: linear-gradient(135deg, #f3fcf9 0%, #ffffff 100%);
+}
+
+/* Aktivitas Terbaru — PLN Executive Blue-Cyan */
+#route-dashboard #recentCard {
+  border-color: #bddcf2;
+  border-top: 3.5px solid #0066a1;
+}
+
+#route-dashboard #recentCard .dash-panel-head {
+  background: linear-gradient(90deg, #dbeefe 0%, #eef7fe 68%, #f9fcff 100%);
+  border-bottom-color: #c5e1f7;
+}
+
+#route-dashboard .dash-recent-table thead th {
+  background: #eaf4fc !important;
+  color: #003a6b !important;
+  border-bottom: 1.5px solid #cde2f4 !important;
+}
+
+#route-dashboard .dash-recent-table tbody tr:nth-child(even) {
+  background: #f8fbfe;
+}
+
+/* 4. Matching Soft Colored Section Headers on Mobile Dashboard */
+@media (max-width: 768px) {
+  #route-dashboard .mob-daily-card {
+    border-top: 3px solid #10b981 !important;
+    background: linear-gradient(180deg, #f0fdf7 0%, #ffffff 34%) !important;
+  }
+
+  #route-dashboard .mob-section-card:has(#companyPresenceGridMobile) {
+    border-top: 3px solid #00aeef;
+    background: linear-gradient(180deg, #edf9ff 0%, #ffffff 30%);
+  }
+
+  #route-dashboard .mob-section-card:has(#mobRecentActivityList) {
+    border-top: 3px solid #003a6b;
+    background: linear-gradient(180deg, #eff5fc 0%, #ffffff 30%);
+  }
+}
+
+
 
 
 
