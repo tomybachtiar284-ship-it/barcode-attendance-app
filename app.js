@@ -274,9 +274,14 @@ window.addEventListener('DOMContentLoaded', () => {
         }
         if (typeof renderEmployees === 'function' && isVisible('route-employees')) renderEmployees();
         if (typeof renderAttendance === 'function' && isVisible('route-attendance')) renderAttendance();
+        if (typeof renderOvertimeReport === 'function' && isVisible('route-overtime-report')) renderOvertimeReport();
         if (typeof renderLatest === 'function' && isVisible('route-latest')) renderLatest();
         if (typeof renderEduTable === 'function' && isVisible('route-education')) renderEduTable();
-        if (typeof initMonthlyScheduler === 'function' && isVisible('route-shifts')) initMonthlyScheduler();
+        if (isVisible('route-shifts')) {
+          if (typeof renderShiftForm === 'function') renderShiftForm();
+          if (typeof initMonthlyScheduler === 'function') initMonthlyScheduler();
+        }
+        if (typeof renderAnalysis === 'function' && isVisible('route-analysis')) renderAnalysis();
         if (typeof renderMusterList === 'function' && isVisible('route-emergency')) renderMusterList();
         if (typeof renderInventory === 'function' && isVisible('route-inventory')) renderInventory();
       });
@@ -312,19 +317,28 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   async function delEmployee(nid) {
-    if (!sb) return;
-    await sb.from('employees').delete().eq('nid', nid);
+    if (!sb) { alert('Gagal hapus di Cloud: Supabase belum terkoneksi.'); return false; }
+    const { error } = await sb.from('employees').delete().eq('nid', nid);
+    if (error) {
+      console.error('Del employee error:', error);
+      alert('Gagal Hapus Karyawan di Cloud: ' + error.message);
+      return false;
+    }
+    return true;
   }
 
   async function pushAttendance(r) {
-    if (!sb) return;
-    // Check status to decide table
+    if (!sb) throw new Error('Supabase belum terkoneksi.');
     if (r.status === 'break_out' || r.status === 'break_in') {
       const { error } = await sb.from('breaks').insert({
         ts: r.ts, status: r.status, nid: r.nid, name: r.name,
         company: r.company, created_at: new Date(r.ts).toISOString()
       });
-      if (error) console.error('Push break error:', error);
+      if (error) {
+        console.error('Push break error:', error);
+        alert('Gagal simpan Izin ke Cloud: ' + error.message);
+        throw error;
+      }
     } else {
       const { error } = await sb.from('attendance').insert({
         ts: r.ts, status: r.status, nid: r.nid, name: r.name,
@@ -332,7 +346,11 @@ window.addEventListener('DOMContentLoaded', () => {
         note: r.note, late: r.late, ok_shift: r.okShift,
         created_at: new Date(r.ts).toISOString()
       });
-      if (error) console.error('Push att error:', error);
+      if (error) {
+        console.error('Push att error:', error);
+        alert('Gagal simpan Absensi ke Cloud: ' + error.message);
+        throw error;
+      }
     }
   }
 
@@ -523,31 +541,54 @@ window.addEventListener('DOMContentLoaded', () => {
     try {
       // Attendance window (3 hari terakhir untuk menangkap shift malam)
       const now = new Date();
-      now.setHours(0, 0, 0, 0);
-      const since = now.getTime() - (3 * 24 * 3600 * 1000);
-      const m = monthKey(new Date());
+      const sodNow = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      const since = sodNow.getTime() - (3 * 24 * 3600 * 1000);
+      const m = monthKey(now);
+      const prevDay = new Date(now.getTime() - 24 * 3600 * 1000);
+      const prevM = monthKey(prevDay);
+      const monthsNeeded = prevM !== m ? [m, prevM] : [m];
 
-      // Tarik seluruh tabel secara PARALEL (1 round-trip, bukan 8 berurutan)
-      console.log('>> pullAll: Fetching all tables in parallel...');
+      // Paginated helper (atasi batas 1.000 baris Supabase)
+      const fetchPaged = async (table, cols, buildFn) => {
+        if (typeof window.fetchAllTablePages === 'function') {
+          return window.fetchAllTablePages(sb, table, cols, buildFn);
+        }
+        const PAGE = 1000;
+        let out = [], from = 0;
+        while (true) {
+          let q = sb.from(table).select(cols || '*');
+          if (buildFn) q = buildFn(q);
+          const { data, error } = await q.range(from, from + PAGE - 1);
+          if (error) throw error;
+          if (!data || data.length === 0) break;
+          out = out.concat(data);
+          if (data.length < PAGE || from >= 24000) break;
+          from += PAGE;
+        }
+        return out;
+      };
+
+      // Tarik seluruh tabel secara PARALEL + PAGINASI PENUH
+      console.log('>> pullAll: Fetching all tables in parallel (paginated)...');
       const [
         empRes, attRes, brkRes, newsRes, eduRes, invRes, shRes, scRes
       ] = await Promise.allSettled([
-        safeBrowse(sb.from('employees').select('nid, name, title, company, shift, photo, status'), 'Employees', 8000),
-        sb.from('attendance').select('*').gte('ts', since),
-        sb.from('breaks').select('*').gte('ts', since),
-        sb.from('news').select('*'),
-        sb.from('education').select('*'),
-        sb.from('inventory').select('*'),
+        safeBrowse(fetchPaged('employees', 'nid, name, title, company, shift, photo, status', q => q.order('nid', { ascending: true })), 'Employees', 15000),
+        fetchPaged('attendance', '*', q => q.gte('ts', since).order('ts', { ascending: true })),
+        fetchPaged('breaks', '*', q => q.gte('ts', since).order('ts', { ascending: true })),
+        sb.from('news').select('*').order('ts', { ascending: false }),
+        sb.from('education').select('*').order('ts', { ascending: false }),
+        fetchPaged('inventory', '*', q => q.order('time_in', { ascending: false })),
         sb.from('shifts').select('*'),
-        sb.from('shift_monthly').select('*').eq('month', m).single()
+        sb.from('shift_monthly').select('*').in('month', monthsNeeded)
       ]);
 
       // Employees
-      const { data: emps, error: errEmp } = empRes.status === 'fulfilled' ? empRes.value : { data: null, error: empRes.reason };
-      if (errEmp) console.error('Error Employees:', errEmp);
+      const emps = empRes.status === 'fulfilled' ? empRes.value : null;
+      if (empRes.status === 'rejected') console.error('Error Employees:', empRes.reason);
       console.log('>> pullAll: Employees Done. Count:', emps?.length);
 
-      if (emps && emps.length > 0) {
+      if (Array.isArray(emps) && emps.length > 0) {
         employees = emps.map(x => ({
           nid: x.nid, name: x.name, title: x.title, company: x.company,
           shift: x.shift,
@@ -558,13 +599,13 @@ window.addEventListener('DOMContentLoaded', () => {
       }
 
       // Attendance & Breaks
-      const { data: atts, error: errAtt } = attRes.status === 'fulfilled' ? attRes.value : { data: null, error: attRes.reason };
-      if (errAtt) console.error('Error Attendance:', errAtt);
+      const atts = attRes.status === 'fulfilled' ? attRes.value : null;
+      if (attRes.status === 'rejected') console.error('Error Attendance:', attRes.reason);
 
-      const { data: brks, error: errBrk } = brkRes.status === 'fulfilled' ? brkRes.value : { data: null, error: brkRes.reason };
-      if (errBrk) console.error('Error Breaks:', errBrk);
+      const brks = brkRes.status === 'fulfilled' ? brkRes.value : null;
+      if (brkRes.status === 'rejected') console.error('Error Breaks:', brkRes.reason);
 
-      console.log('>> pullAll: Attendance/Breaks Done.');
+      console.log('>> pullAll: Attendance/Breaks Done. Att:', atts?.length, 'Brk:', brks?.length);
 
       // Helper: Ensure we parse timestamp as UTC
       const parseSbTs = (v) => {
@@ -579,7 +620,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
       // --- ATTENDANCE MERGE STRATEGY ---
       if (atts || brks) {
-        const old = attendance.filter(a => a.ts < since);
+        const old = attendance.filter(a => Number(a.ts) < since);
 
         let newAtts = [];
         if (atts) {
@@ -602,21 +643,21 @@ window.addEventListener('DOMContentLoaded', () => {
           }));
         }
 
-        const serverTsSet = new Set([...newAtts, ...newBreaks].map(r => r.ts));
-        const filteredOld = old.filter(r => !serverTsSet.has(r.ts));
+        const serverKeySet = new Set([...newAtts, ...newBreaks].map(r => `${r.nid}_${r.ts}`));
+        const filteredOld = old.filter(r => !serverKeySet.has(`${r.nid}_${r.ts}`));
 
         attendance = [...filteredOld, ...newAtts, ...newBreaks].sort((a, b) => a.ts - b.ts);
         save(LS_ATT, attendance);
       }
 
-      // News (Bi-directional Sync)
+      // News (Server sebagai sumber kebenaran; hanya push item lokal yg berflag pending_sync)
       const nws = newsRes.status === 'fulfilled' ? newsRes.value?.data : null;
       if (nws) {
-        const serverMap = new Map(nws.map(x => [x.ts, x]));
-        const localMap = new Map((news || []).map(x => [x.ts, x]));
+        const serverMap = new Map(nws.map(x => [Number(x.ts), x]));
+        const localMap = new Map((news || []).map(x => [Number(x.ts), x]));
 
         nws.forEach(x => {
-          localMap.set(x.ts, { ts: x.ts, title: x.title, body: x.body, link: x.link });
+          localMap.set(Number(x.ts), { ts: Number(x.ts), title: x.title, body: x.body, link: x.link });
         });
 
         for (const [ts, val] of localMap.entries()) {
@@ -640,11 +681,11 @@ window.addEventListener('DOMContentLoaded', () => {
         saveEdu(eduList);
       }
 
-      // Inventory (Bi-directional Sync)
-      const invs = invRes.status === 'fulfilled' ? invRes.value?.data : null;
-      if (invs) {
+      // Inventory (Server sebagai sumber kebenaran — cegah re-upload data yg sudah dihapus)
+      const invs = invRes.status === 'fulfilled' ? invRes.value : null;
+      if (Array.isArray(invs)) {
         const serverMap = new Map(invs.map(x => [x.id, x]));
-        const localMap = new Map(inventoryData.map(x => [x.id, x]));
+        const localMap = new Map();
 
         invs.forEach(x => {
           localMap.set(x.id, {
@@ -655,9 +696,11 @@ window.addEventListener('DOMContentLoaded', () => {
           });
         });
 
-        for (const [id, val] of localMap.entries()) {
-          if (!serverMap.has(id)) {
+        // Hanya kirim item lokal jika benar-benar pending_sync
+        for (const val of (inventoryData || [])) {
+          if (val && val.id && !serverMap.has(val.id) && val.pending_sync) {
             await pushInventory(val);
+            localMap.set(val.id, val);
           }
         }
 
@@ -685,10 +728,12 @@ window.addEventListener('DOMContentLoaded', () => {
         console.warn('No shifts found in DB, using defaults.');
       }
 
-      // Schedule (current month)
-      const sc = scRes.status === 'fulfilled' ? scRes.value?.data : null;
-      if (sc && sc.data) {
-        sched[m] = sc.data;
+      // Schedule (bulan berjalan + bulan sebelumnya saat tanggal 1)
+      const scRows = scRes.status === 'fulfilled' ? scRes.value?.data : null;
+      if (Array.isArray(scRows) && scRows.length > 0) {
+        scRows.forEach(sc => {
+          if (sc && sc.month && sc.data) sched[sc.month] = sc.data;
+        });
         save(LS_SCHED, sched);
       }
 
@@ -774,8 +819,12 @@ window.addEventListener('DOMContentLoaded', () => {
         if (route === 'dashboard') { renderDashboard(); window.scrollTo(0, 0); }
         if (route === 'employees') renderEmployees();
         if (route === 'attendance') renderAttendance();
+        if (route === 'overtime-report') {
+          if (window.renderOvertimeReport) window.renderOvertimeReport();
+        }
         if (route === 'scan') { renderScanPage(); $('#scanInput')?.focus(); }
         if (route === 'latest') renderLatest();
+        if (route === 'education') renderEduTable();
         if (route === 'shifts') { renderShiftForm(); initMonthlyScheduler(); }
         if (route === 'inventory') renderInventory();
         if (route === 'analysis') renderAnalysisPage();
@@ -842,6 +891,11 @@ window.addEventListener('DOMContentLoaded', () => {
     $('#liveClock') && ($('#liveClock').textContent = t);
     $('#clockDisplay') && ($('#clockDisplay').textContent = t);
     $('#liveClockScan') && ($('#liveClockScan').textContent = t);
+
+    const dashDateEl = document.getElementById('dashDateDisplay');
+    if (dashDateEl) {
+      dashDateEl.textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+    }
 
     // Mobile clock update
     const timeStr = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(/\./g, ':');
@@ -990,126 +1044,231 @@ window.addEventListener('DOMContentLoaded', () => {
   function renderCurrentShiftPanel() {
     const hosts = [document.getElementById('activeShiftsContainer'), document.getElementById('activeShiftsScan')];
     const rows = activeShiftsNow();
-    const emptyMsg = `<div class="muted" style="font-size:0.9rem">Tidak ada shift berjalan saat ini.</div>`;
+    const emptyMsg = `<div class="dash-shift-empty">Tidak ada shift terjadwal berjalan saat ini.</div>`;
 
     const CODE_FULL = {
-      P: 'Pagi (P)',
-      S: 'Sore (S)',
-      M: 'Malam (M)',
-      DAYTIME: 'Daytime (DAY)'
+      P: 'Shift Pagi',
+      S: 'Shift Sore',
+      M: 'Shift Malam',
+      DAYTIME: 'Shift Daytime'
     };
 
     const content = rows.length === 0 ? emptyMsg : rows.map(r => {
       const time = `${shifts[r.code].start}–${shifts[r.code].end}`;
-      const chips = r.groups.map(g => `<span class="chip-sm">Grup ${g}</span>`).join(' ');
-      // Use card-light style for consistency on scan page
+      const chips = r.groups.map(g => `<span class="dash-grp-pill">${g === 'DAYTIME' ? 'Daytime' : 'Grup ' + g}</span>`).join('');
       return `
-      <div class="card-light" style="flex:0 1 auto; min-width:140px; padding:8px 12px; border:1px solid var(--gray-200);">
-        <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;" data-tooltip="Moda operasional aktif: ${CODE_FULL[r.code]} (${time})">
-            <span style="font-weight:700; color:var(--primary-700)">${CODE_FULL[r.code] || r.code}</span>
-            <span class="muted">(${time})</span>
+      <div class="dash-shift-tile" data-shift="${r.code}">
+        <div class="dash-shift-top">
+          <span class="dash-shift-name">${CODE_FULL[r.code] || r.code}</span>
+          <span class="dash-shift-time">${time}</span>
         </div>
-        <div>${chips}</div>
+        <div class="dash-shift-groups">${chips}</div>
       </div>`;
     }).join('');
 
     hosts.forEach(h => { if (h) h.innerHTML = content; });
   }
 
+  // =========================================================================
+  // SINGLE SOURCE OF TRUTH: DASHBOARD LIVE STATS (DESKTOP, MOBILE & MODALS)
+  // =========================================================================
+  let _dash24hFetched = false;
+
+  function computeDashboardLiveStats() {
+    const nowDate = new Date();
+    const nowMs = nowDate.getTime();
+    const maxValidTs = nowMs + (5 * 60 * 1000);
+    const rollingStart = nowMs - (24 * 60 * 60 * 1000);
+    const sod = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), 0, 0, 0, 0).getTime();
+
+    const allEmps = Array.isArray(employees) ? employees : [];
+    const activeEmps = allEmps.filter(e => String(e.status || '').trim().toLowerCase() !== 'non-aktif');
+    const empByNid = new Map();
+    allEmps.forEach(e => {
+      if (e && e.nid) empByNid.set(String(e.nid).trim(), e);
+    });
+
+    const rawAtt = Array.isArray(attendance) ? attendance : [];
+    const last24 = [];
+    const todayValid = [];
+
+    rawAtt.forEach(a => {
+      if (!a || a.isGhost) return;
+      const ts = Number(a.ts);
+      if (isNaN(ts) || ts > maxValidTs) return;
+      const nid = String(a.nid || '').trim();
+      const norm = { ...a, ts, nid };
+      if (ts >= rollingStart) last24.push(norm);
+      if (ts >= sod) todayValid.push(norm);
+    });
+
+    // 1. Active On-Site (Rolling 24h chronological state machine — matches Emergency Muster 100%!)
+    last24.sort((a, b) => a.ts - b.ts);
+    const stateByNid = new Map();
+    last24.forEach(r => {
+      if (!r.nid) return;
+      if (!['datang', 'late', 'pulang', 'break_out', 'break_in'].includes(r.status)) return;
+      let st = stateByNid.get(r.nid);
+      if (!st) { st = { status: null, rec: null, sessionStartTs: null }; stateByNid.set(r.nid, st); }
+      st.status = r.status;
+      st.rec = r;
+      if (r.status === 'pulang') {
+        st.sessionStartTs = null;
+      } else if (r.status === 'datang' || r.status === 'late') {
+        if (!st.sessionStartTs) st.sessionStartTs = r.ts;
+      }
+    });
+
+    const activeSiteList = [];
+    const onBreakList = [];
+    stateByNid.forEach((st, nid) => {
+      const emp = empByNid.get(nid);
+      const rec = {
+        ...st.rec,
+        name: emp?.name || st.rec.name || nid,
+        title: emp?.title || st.rec.title || '-',
+        company: String(emp?.company || st.rec.company || 'Lainnya').trim() || 'Lainnya',
+        sessionStartTs: st.sessionStartTs || st.rec.ts
+      };
+      if (st.status === 'datang' || st.status === 'late' || st.status === 'break_in') {
+        activeSiteList.push(rec);
+      } else if (st.status === 'break_out') {
+        onBreakList.push(rec);
+      }
+    });
+    activeSiteList.sort((a, b) => b.ts - a.ts);
+
+    // 2. Today's Arrivals (Deduplicated strictly to 1 EARLIEST datang/late per NID!)
+    const earliestTodayByNid = new Map();
+    todayValid.forEach(a => {
+      if (!a.nid) return;
+      if (a.status !== 'datang' && a.status !== 'late') return;
+      const prev = earliestTodayByNid.get(a.nid);
+      if (!prev || a.ts < prev.ts) earliestTodayByNid.set(a.nid, a);
+    });
+
+    const ontimeList = [];
+    const lateList = [];
+    earliestTodayByNid.forEach((rec, nid) => {
+      const emp = empByNid.get(nid);
+      let isLate = false;
+      if (emp) {
+        let eff = effectiveShiftFor(emp, new Date(rec.ts));
+        if (eff === 'OFF' && new Date(rec.ts).getHours() < 7) {
+          const prevDay = new Date(rec.ts - 24 * 3600 * 1000);
+          const prevEff = effectiveShiftFor(emp, prevDay);
+          if (prevEff === 'M') eff = 'M';
+        }
+        isLate = (eff && eff !== 'OFF') ? !!calculateLateStatus(emp, rec.ts, eff) : false;
+      } else {
+        isLate = !!rec.late || rec.status === 'late';
+      }
+
+      const enriched = {
+        ...rec,
+        name: emp?.name || rec.name || nid,
+        title: emp?.title || rec.title || '-',
+        company: String(emp?.company || rec.company || 'Lainnya').trim() || 'Lainnya',
+        late: isLate
+      };
+      if (isLate) lateList.push(enriched);
+      else ontimeList.push(enriched);
+    });
+
+    ontimeList.sort((a, b) => b.ts - a.ts);
+    lateList.sort((a, b) => b.ts - a.ts);
+
+    const in24h = last24.filter(a => a.status === 'datang' || a.status === 'late').length;
+    const out24h = last24.filter(a => a.status === 'pulang').length;
+
+    return {
+      nowMs,
+      sod,
+      activeEmps,
+      empByNid,
+      last24,
+      todayValid,
+      activeSiteList,
+      onBreakList,
+      ontimeList,
+      lateList,
+      in24h,
+      out24h
+    };
+  }
+  window.computeDashboardLiveStats = computeDashboardLiveStats;
+
   // Refactored Overtime Logic: "Daytime" Only + Today's Total (Active + Finished)
-  // Threshold: e.g. 1 minute (to avoid noise, can be adjusted)
   const OT_THRESHOLD_MINUTES = 1;
 
   function getOvertimeData(forceActiveOnly = false) {
-    const t = now(); // Current time for "Active" calculation
-    const todayStr = todayISO();
-    const sod = new Date(todayStr + 'T00:00:00').getTime();
-
-    // 1. Get all attendance for TODAY
-    const todays = attendance.filter(a => a.ts >= sod);
-
-    // Group by NID (taking the latest status)
-    // But for "Finished Overtime", we need the PAIR (In -> Out).
-    // Simplest approach: Check employees who have "Datang" today.
-    // If they are "Pulang", check if Pulang Time > Shift End.
-    // If they are still "Datang", check if Now > Shift End.
+    const t = now();
+    const sod = new Date(t.getFullYear(), t.getMonth(), t.getDate(), 0, 0, 0, 0).getTime();
+    const todays = attendance
+      .filter(a => a && !a.isGhost && Number(a.ts) >= sod)
+      .map(a => ({ ...a, ts: Number(a.ts) }))
+      .sort((a, b) => a.ts - b.ts);
 
     const results = [];
+    const s = shifts['DAYTIME'];
+    if (!s || !s.end) return results;
+
+    const [sh, sm] = String(s.start || '07:30').split(':').map(Number);
+    const [eh, em] = String(s.end).split(':').map(Number);
+    const sEnd = new Date(t.getFullYear(), t.getMonth(), t.getDate(), eh === 24 ? 0 : eh, em || 0, 0, 0);
+    if (eh === 24 || (eh === 0 && (em || 0) === 0) || (eh * 60 + (em || 0)) <= (sh * 60 + (sm || 0))) {
+      sEnd.setDate(sEnd.getDate() + 1);
+    }
+    const sEndMs = sEnd.getTime();
 
     employees.forEach(e => {
-      // Filter 1: Strictly DAYTIME shift only.
-      // Overtime only applies to Daytime employees.
-      // emp.shift stores GROUP code (A/B/C/D/DAYTIME), not shift code
-      let isDaytime = (e.shift === 'DAYTIME') || (e.shift && e.shift.toLowerCase().includes('day'));
-
+      if (String(e.status || '').trim().toLowerCase() === 'non-aktif') return;
+      const gRaw = String(e.shift || '').trim().toUpperCase();
+      let isDaytime = gRaw === 'DAYTIME' || gRaw.includes('DAY') || gRaw === 'NON-SHIFT' || gRaw === 'REGULER';
       const effCode = effectiveShiftFor(e, t);
-
-      // FIX: If effectiveShiftFor returns OFF/null (missing schedule) but employee IS Daytime, force generic Daytime.
-      if ((!effCode || effCode === 'OFF') && isDaytime) {
-        // Keep isDaytime = true
-      } else if (effCode !== 'DAYTIME') {
-        // If explicitly scheduled for something else (P, S, M), then reject.
-        isDaytime = false;
-      }
-
+      if (effCode && effCode !== 'OFF' && effCode !== 'DAYTIME') isDaytime = false;
       if (!isDaytime) return;
 
-      // Get Employee's Today Status
-      // Find 'datang' record
-      const came = todays.find(a => a.nid === e.nid && a.status === 'datang');
-      if (!came) return; // Not present today
+      const empLogs = todays.filter(a => String(a.nid || '').trim() === String(e.nid || '').trim());
+      const came = empLogs.find(a => a.status === 'datang' || a.status === 'late');
+      if (!came) return;
 
-      // Find specific shift times
-      const s = shifts['DAYTIME'];
-      if (!s) return; // No rule
-
-      // Parse Shift End Time
-      const baseDateStr = todayStr;
-      let sEnd = toDateFromHM(baseDateStr, s.end);
-      // Handle cross-day if needed (Daytime usually doesn't, but safety first)
-      let sStart = toDateFromHM(baseDateStr, s.start);
-      if (sEnd < sStart) sEnd = new Date(sEnd.getTime() + 24 * 3600 * 1000);
-
-      // Check 'Pulang' record
-      // We pick the LATEST 'pulang' after 'datang'
-      const left = todays.find(a => a.nid === e.nid && a.status === 'pulang' && a.ts > came.ts);
+      // Pick LATEST pulang strictly after earliest datang
+      const pulangAfter = empLogs.filter(a => a.status === 'pulang' && a.ts > came.ts);
+      const left = pulangAfter.length > 0 ? pulangAfter[pulangAfter.length - 1] : null;
 
       const isStillHere = !left;
       let otDurationMs = 0;
-
       if (isStillHere) {
-        // Live Overtime
-        // Active & Now > End??
-        if (t.getTime() > sEnd.getTime()) {
-          otDurationMs = t.getTime() - sEnd.getTime();
-        }
-      } else {
-        // Finished Overtime
-        // Left Time > End??
-        if (left.ts > sEnd.getTime()) {
-          otDurationMs = left.ts - sEnd.getTime();
-        }
+        if (t.getTime() > sEndMs) otDurationMs = t.getTime() - sEndMs;
+      } else if (left.ts > sEndMs) {
+        otDurationMs = left.ts - sEndMs;
       }
 
-      if (otDurationMs > OT_THRESHOLD_MINUTES * 60 * 1000) {
-        const h = Math.floor(otDurationMs / 3600000);
-        const m = Math.floor((otDurationMs % 3600000) / 60000);
-
+      const otMins = Math.floor(otDurationMs / 60000);
+      if (otMins >= OT_THRESHOLD_MINUTES && otMins <= 720) {
+        const h = Math.floor(otMins / 60);
+        const m = otMins % 60;
         results.push({
           nid: e.nid,
           name: e.name,
+          title: e.title || '-',
+          company: e.company || '-',
           status: isStillHere ? 'Aktif' : 'Pulang',
           shiftEnd: s.end,
-          actualOut: isStillHere ? '-' : fmtTs(left.ts).split(' ')[1],
+          actualOut: isStillHere ? '-' : `${pad(new Date(left.ts).getHours())}:${pad(new Date(left.ts).getMinutes())}`,
+          timeInStr: `${pad(new Date(came.ts).getHours())}:${pad(new Date(came.ts).getMinutes())}`,
           durationMs: otDurationMs,
-          desc: `${h}j ${m}m`,
+          durationMins: otMins,
+          desc: h > 0 ? (m > 0 ? `${h}j ${m}m` : `${h}j`) : `${m}m`,
           isLive: isStillHere
         });
       }
     });
 
-    return results.sort((a, b) => b.durationMs - a.durationMs);
+    return results.sort((a, b) => b.durationMins - a.durationMins);
   }
+  window.getOvertimeData = getOvertimeData;
 
   function renderOvertimePanel() {
     const targets = [
@@ -1207,47 +1366,19 @@ window.addEventListener('DOMContentLoaded', () => {
   };
 
   window.showStatDetail = function (type) {
-    const t = new Date();
-    const since24 = t.getTime() - 24 * 3600 * 1000;
-    const sod = new Date(todayISO() + 'T00:00:00').getTime();
+    const stats = computeDashboardLiveStats();
+    const sod = stats.sod;
     let list = [], title = '';
 
     if (type === 'active_site') {
       title = 'Personil Aktif Di Lokasi (Live)';
-      // 1. Get Rolling 24h Data to match dashboard panel
-      const todayData = attendance.filter(a => a.ts >= since24);
-      // 2. Map Status by NID
-      const statusMap = new Map(); // nid -> { lastStatus, record }
-      // Process chronologically to find LAST status
-      todayData.sort((a, b) => a.ts - b.ts).forEach(r => {
-        statusMap.set(r.nid, { status: r.status, rec: r });
-      });
-      // 3. Filter who is still 'datang'
-      list = [];
-      for (const [nid, val] of statusMap.entries()) {
-        if (val.status === 'datang' || val.status === 'break_in') {
-          list.push(val.rec);
-        }
-      }
-      // Sort newest first
-      list.sort((a, b) => b.ts - a.ts);
-
+      list = stats.activeSiteList;
     } else if (type === 'ontime') {
       title = 'Karyawan Tepat Waktu (Hari Ini)';
-      list = attendance.filter(a => {
-        if (a.ts < sod || a.status !== 'datang') return false;
-        const emp = employees.find(e => e.nid === a.nid);
-        const eff = emp ? (effectiveShiftFor(emp, new Date(a.ts)) || emp.shift) : a.shift;
-        return !calculateLateStatus(emp, a.ts, eff);
-      }).sort((a, b) => b.ts - a.ts);
+      list = stats.ontimeList;
     } else if (type === 'late') {
       title = 'Karyawan Terlambat (Hari Ini)';
-      list = attendance.filter(a => {
-        if (a.ts < sod || a.status !== 'datang') return false;
-        const emp = employees.find(e => e.nid === a.nid);
-        const eff = emp ? (effectiveShiftFor(emp, new Date(a.ts)) || emp.shift) : a.shift;
-        return calculateLateStatus(emp, a.ts, eff);
-      }).sort((a, b) => b.ts - a.ts);
+      list = stats.lateList;
     }
 
     if (list.length === 0) {
@@ -1404,47 +1535,34 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
 
-  // ===== Company Presence today (map) =====
+  // ===== Company Presence today (map — strictly active employees & 100% consistent with Active On-Site) =====
   function presentMapToday() {
-    const rollingStart = Date.now() - (24 * 60 * 60 * 1000);
-    const todays = attendance.filter(a => a.ts >= rollingStart).sort((a, b) => a.ts - b.ts);
-
-    const lastByNid = new Map();
-    // Keep only the latest record for status checking
-    todays.forEach(r => lastByNid.set(r.nid, r));
-
-    const presentNids = [];
-    lastByNid.forEach((rec, nid) => { if (rec.status === 'datang' || rec.status === 'break_in') presentNids.push(nid); });
-
+    const stats = computeDashboardLiveStats();
     const totals = {};
-    employees.forEach(e => {
-      const c = (e.company || '—').trim(); totals[c] = (totals[c] || 0) + 1;
+    stats.activeEmps.forEach(e => {
+      const c = String(e.company || 'Lainnya').trim() || 'Lainnya';
+      totals[c] = (totals[c] || 0) + 1;
     });
 
     const counts = {};
-    const detailsByComp = {}; // Richer objects for modal
-    const namesByComp = {}; // Keep for legacy/debug
+    const detailsByComp = {};
+    const namesByComp = {};
 
-    presentNids.forEach(nid => {
-      const emp = employees.find(e => e.nid === nid);
-      const last = lastByNid.get(nid);
-      const comp = (emp?.company || last?.company || '—').trim();
+    stats.activeSiteList.forEach(rec => {
+      const comp = String(rec.company || 'Lainnya').trim() || 'Lainnya';
       counts[comp] = (counts[comp] || 0) + 1;
+      if (!totals[comp]) totals[comp] = counts[comp];
 
-      const compKey = comp;
-      if (!detailsByComp[compKey]) detailsByComp[compKey] = [];
-      if (!namesByComp[compKey]) namesByComp[compKey] = [];
+      if (!detailsByComp[comp]) detailsByComp[comp] = [];
+      if (!namesByComp[comp]) namesByComp[comp] = [];
 
-      const name = emp ? emp.name : (last?.name || nid);
-      namesByComp[compKey].push(name);
-
-      detailsByComp[compKey].push({
-        name: name,
+      namesByComp[comp].push(rec.name);
+      detailsByComp[comp].push({
+        name: rec.name,
         company: comp,
-        title: emp?.title || 'Employee', // fallback title
-        ts: last.ts,
-        // formatted time
-        timeStr: new Date(last.ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':')
+        title: rec.title || 'Employee',
+        ts: rec.ts,
+        timeStr: `${pad(new Date(rec.ts).getHours())}:${pad(new Date(rec.ts).getMinutes())}`
       });
     });
 
@@ -1583,190 +1701,349 @@ window.addEventListener('DOMContentLoaded', () => {
 
 
   function renderCompanyPresence() {
-    const { counts, totals, namesByComp } = presentMapToday();
+    const { counts, totals } = presentMapToday();
     const companies = Object.keys(totals);
 
-    companies.sort((a, b) => (counts[b] || 0) - (counts[a] || 0));
+    companies.sort((a, b) => (counts[b] || 0) - (counts[a] || 0) || a.localeCompare(b, 'id'));
 
     const html = companies.map((c) => {
       const hadir = counts[c] || 0;
       const total = totals[c] || 0;
-      // CSS handles colors via nth-child, or we can force specific classes if needed
-      // Logic: if hadir > 0, give it a 'live' class for pulse effect
+      const pct = total > 0 ? Math.min(100, Math.round((hadir / total) * 100)) : 0;
       const isLive = hadir > 0 ? 'live' : (total === 0 ? 'empty' : '');
-
-      // Removed tooltip logic as requested (user relies on click modal now)
+      const safeComp = esc(c).replace(/'/g, "\\'");
 
       return `
-      <div class="company-card ${isLive}" data-company="${esc(c)}"
-           onclick="viewCompanyAttendance('${esc(c)}');">
-        <div>
-          <div class="name">${esc(c)}</div>
-          <div class="sub">${total} Employee(s)</div>
+      <div class="company-card dash-comp-card ${isLive}" data-company="${esc(c)}"
+           title="${esc(c)} — ${hadir} / ${total} aktif (${pct}%)"
+           onclick="viewCompanyAttendance('${safeComp}');">
+        <div class="dash-comp-top">
+          <div class="dash-comp-info">
+            <div class="name">${esc(c)}</div>
+            <div class="sub">${hadir} / ${total} aktif (${pct}%)</div>
+          </div>
+          <div class="badge">${hadir}</div>
         </div>
-        <div class="badge">${hadir}</div>
+        <div class="dash-comp-bar-track"><div class="dash-comp-bar-fill" style="width:${pct}%"></div></div>
       </div>`;
     }).join('');
 
     ['#companyPresenceGrid', '#companyPresenceGridScan', '#companyPresenceGridMobile'].forEach(sel => {
       const grid = $(sel);
       if (grid) {
-        if (companies.length === 0) grid.innerHTML = '<div class="muted">Belum ada data karyawan.</div>';
+        if (companies.length === 0) grid.innerHTML = '<div class="muted">Belum ada data karyawan aktif.</div>';
         else grid.innerHTML = html;
       }
     });
 
+    const elCompPill = document.getElementById('dashCompCountPill');
+    if (elCompPill) elCompPill.textContent = `${companies.length} Perusahaan`;
+
+    startCompanyAutoScroll();
     renderLiveCompanyStats();
     window.dispatchEvent(new Event('attendance:update'));
   }
 
-  // ===== Dashboard render =====
+  // Seamless, hover-pausing vertical auto-scroll for Company Presence (handles 70+ companies smoothly)
+  function startCompanyAutoScroll() {
+    const card = document.getElementById('companyPresenceCard');
+    const scroller = card?.querySelector('.dash-scroll-body');
+    const grid = document.getElementById('companyPresenceGrid');
+    if (!scroller || !grid) return;
+
+    // Cancel any previous animation loop
+    if (scroller._compCtrl) {
+      scroller._compCtrl.active = false;
+      cancelAnimationFrame(scroller._compCtrl.rafId);
+      scroller._compCtrl = null;
+    }
+
+    // Remove previous mirror clone before re-measuring
+    const oldClone = scroller.querySelector('.dash-comp-clone');
+    if (oldClone) oldClone.remove();
+
+    // Bind hover/touch/wheel/toggle listeners once
+    if (!scroller._compState) {
+      scroller._compState = { hovered: false, manualPaused: false, wheelPauseUntil: 0 };
+      scroller.addEventListener('mouseenter', () => { scroller._compState.hovered = true; });
+      scroller.addEventListener('mouseleave', () => { scroller._compState.hovered = false; });
+      scroller.addEventListener('touchstart', () => { scroller._compState.hovered = true; }, { passive: true });
+      scroller.addEventListener('touchend', () => { scroller._compState.hovered = false; }, { passive: true });
+      scroller.addEventListener('wheel', () => { scroller._compState.wheelPauseUntil = Date.now() + 2500; }, { passive: true });
+
+      const btnToggle = document.getElementById('btnToggleCompScroll');
+      if (btnToggle) {
+        btnToggle.addEventListener('click', () => {
+          scroller._compState.manualPaused = !scroller._compState.manualPaused;
+          btnToggle.textContent = scroller._compState.manualPaused ? '▶' : '⏸';
+          btnToggle.title = scroller._compState.manualPaused ? 'Jalankan animasi gulir otomatis' : 'Jeda animasi gulir otomatis';
+          btnToggle.classList.toggle('is-paused', scroller._compState.manualPaused);
+        });
+      }
+    }
+
+    // Defer measurement 1 frame so CSS Grid layout settles
+    requestAnimationFrame(() => {
+      if (window.innerWidth <= 768) return;
+      const baseHeight = grid.offsetHeight;
+      const viewHeight = scroller.clientHeight;
+      const btnToggle = document.getElementById('btnToggleCompScroll');
+
+      // Only animate if content actually overflows the visible panel
+      if (baseHeight <= viewHeight + 6) {
+        if (btnToggle) btnToggle.style.display = 'none';
+        scroller.scrollTop = 0;
+        return;
+      }
+      if (btnToggle) btnToggle.style.display = 'inline-grid';
+
+      // Create seamless mirror clone outside #companyPresenceGrid (keeps original DOM queries exact)
+      const clone = document.createElement('div');
+      clone.className = 'dash-company-grid dash-comp-clone';
+      clone.setAttribute('aria-hidden', 'true');
+      clone.innerHTML = grid.innerHTML;
+      scroller.appendChild(clone);
+
+      const ctrl = { active: true, rafId: 0 };
+      scroller._compCtrl = ctrl;
+
+      let pos = scroller.scrollTop || 0;
+      const SPEED_PX_PER_SEC = 24; // Smooth, readable executive ticker speed
+      let lastTs = 0;
+
+      function tickCompScroll(nowTs) {
+        if (!ctrl.active) return;
+        const dash = document.getElementById('route-dashboard');
+        const st = scroller._compState;
+        const canRun = !document.hidden &&
+          window.innerWidth > 768 &&
+          (!dash || !dash.classList.contains('hidden')) &&
+          !st.hovered &&
+          !st.manualPaused &&
+          Date.now() > st.wheelPauseUntil;
+
+        if (canRun) {
+          if (lastTs > 0) {
+            const dt = Math.min(0.05, (nowTs - lastTs) / 1000);
+            const cycleH = grid.offsetHeight + 8; // grid height + top margin of clone
+            if (cycleH > 0) {
+              // Sync with manual scroll position if user previously scrolled
+              if (Math.abs(scroller.scrollTop - pos) > 4) pos = scroller.scrollTop;
+              pos += SPEED_PX_PER_SEC * dt;
+              if (pos >= cycleH) pos -= cycleH;
+              scroller.scrollTop = pos;
+            }
+          }
+          lastTs = nowTs;
+        } else {
+          lastTs = 0;
+          pos = scroller.scrollTop;
+        }
+        ctrl.rafId = requestAnimationFrame(tickCompScroll);
+      }
+
+      ctrl.rafId = requestAnimationFrame(tickCompScroll);
+    });
+  }
+
+  // ===== Dashboard render (100% Unified Accuracy) =====
   function renderDashboard() {
-    const activeEmps = employees.filter(e => e.status !== 'Non-Aktif');
+    // Background fetch rolling 24h once per session so yesterday's Night Shift (M) arrivals are included in Active On-Site!
+    if (!_dash24hFetched && window.sb && typeof window.ensureHistory === 'function') {
+      _dash24hFetched = true;
+      const nowMs = Date.now();
+      window.ensureHistory(nowMs - 24 * 3600 * 1000, nowMs).then(() => {
+        const sec = document.getElementById('route-dashboard');
+        if (sec && !sec.classList.contains('hidden')) renderDashboard();
+      }).catch(() => {});
+    }
+
+    const stats = computeDashboardLiveStats();
+    const { activeEmps, empByNid, todayValid, activeSiteList, onBreakList, ontimeList, lateList, in24h, out24h } = stats;
+
     setTextAndBump('#statTotalEmp', activeEmps.length);
     setTextAndBump('#statTotalEmpScan', activeEmps.length);
 
-    const byGroup = activeEmps.reduce((a, e) => (a[e.shift] = (a[e.shift] || 0) + 1, a), {});
-    const breakdown = Object.entries(byGroup).map(([k, v]) => `Grup ${k}:${v}`).join(' • ') || '—';
+    const byGroup = activeEmps.reduce((a, e) => {
+      const g = e.shift || 'Lainnya';
+      a[g] = (a[g] || 0) + 1;
+      return a;
+    }, {});
+    const breakdown = Object.entries(byGroup)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([k, v]) => `${k === 'DAYTIME' ? 'Daytime' : 'Grup ' + k}: ${v}`)
+      .join(' • ') || 'Belum ada data';
     $('#statShiftBreakdown') && ($('#statShiftBreakdown').textContent = breakdown);
 
-    const since = Date.now() - 24 * 3600 * 1000; const last24 = attendance.filter(a => a.ts >= since);
-
-    // === NEW LOGIC: Active On-Site (Realtime Estimate) ===
-    // UPDATED: Rolling Window 24 Hours (to include Night Shifts from yesterday)
-    const rollingStart = Date.now() - (24 * 60 * 60 * 1000);
-    const attToday = attendance.filter(a => a.ts >= rollingStart);
-
-    const activeMap = new Map();
-    attToday.sort((a, b) => a.ts - b.ts).forEach(r => {
-      activeMap.set(r.nid, r.status);
-    });
-
-    let activeOnSite = 0;
-    activeMap.forEach(status => {
-      if (status === 'datang' || status === 'break_in') activeOnSite++;
-    });
-
+    const activeOnSite = activeSiteList.length;
     setTextAndBump('#statScan24h', activeOnSite);
     setTextAndBump('#statScan24hScan', activeOnSite);
+    setTextAndBump('#statIn24h', in24h);
+    setTextAndBump('#statOut24h', out24h);
 
-    setTextAndBump('#statIn24h', last24.filter(a => a.status === 'datang').length);
-    setTextAndBump('#statOut24h', last24.filter(a => a.status === 'pulang').length);
+    const elOnBreakSub = document.getElementById('statOnBreakCount');
+    if (elOnBreakSub) elOnBreakSub.textContent = String(onBreakList.length);
 
-    const empByNid = new Map();
-    employees.forEach(e => { if (e.nid) empByNid.set(e.nid, e); });
-
-    const sod = new Date(todayISO() + 'T00:00:00').getTime();
-    const today = attendance.filter(a => a.ts >= sod);
-    let ontime = 0, late = 0;
-    today.forEach(a => {
-      if (a.status === 'datang') {
-        const emp = empByNid.get(a.nid);
-        const eff = emp ? (effectiveShiftFor(emp, new Date(a.ts)) || emp.shift) : a.shift;
-        if (calculateLateStatus(emp, a.ts, eff)) late++;
-        else ontime++;
-      }
-    });
+    const ontime = ontimeList.length;
+    const late = lateList.length;
+    const arrivedToday = ontime + late;
     setTextAndBump('#statOnTime', ontime);
     setTextAndBump('#statOnTimeScan', ontime);
     setTextAndBump('#statLate', late);
     setTextAndBump('#statLateScan', late);
-    const pct = (ontime + late ? (ontime / (ontime + late)) * 100 : 0);
-    const bar = $('#onTimeBar'); if (bar) bar.style.width = pct + '%';
 
+    const ontimePct = arrivedToday > 0 ? ((ontime / arrivedToday) * 100).toFixed(1) : '0.0';
+    const latePct = arrivedToday > 0 ? ((late / arrivedToday) * 100).toFixed(1) : '0.0';
+    const bar = $('#onTimeBar');
+    if (bar) bar.style.width = `${arrivedToday > 0 ? (ontime / arrivedToday) * 100 : 0}%`;
+    const elOntimeSub = document.getElementById('statOnTimePct');
+    if (elOntimeSub) elOntimeSub.textContent = arrivedToday > 0 ? `${ontimePct}% dari ${arrivedToday} hadir hari ini` : 'Belum ada kedatangan hari ini';
+    const elLateSub = document.getElementById('statLatePct');
+    if (elLateSub) elLateSub.textContent = arrivedToday > 0 ? `${latePct}% tingkat keterlambatan` : '0% keterlambatan hari ini';
+
+    // Update Recent Activity Table (up to 25 latest today, strictly non-ghost, crisp badges + smooth live animation)
     const tbs = document.querySelectorAll('#tableRecent tbody');
+    const recentList = [...todayValid].sort((a, b) => b.ts - a.ts).slice(0, 25);
+
     tbs.forEach(tb => {
+      const wrap = tb.closest('.table-wrap');
+      if (wrap?._scrollCtrl) {
+        wrap._scrollCtrl.active = false;
+        cancelAnimationFrame(wrap._scrollCtrl.rafId);
+        if (wrap._scrollCtrl.spotTimer) clearInterval(wrap._scrollCtrl.spotTimer);
+        wrap._scrollCtrl = null;
+      }
+
       tb.innerHTML = '';
-      const data = today.sort((a, b) => b.ts - a.ts).slice(0, 10);
-      
-      let rowsHtml = '';
-      data.forEach(r => {
+      if (recentList.length === 0) {
+        const btnRec = document.getElementById('btnToggleRecentScroll');
+        if (btnRec) btnRec.style.display = 'none';
+        tb.innerHTML = '<tr><td colspan="5" class="dash-empty-cell">Belum ada aktivitas absensi hari ini.</td></tr>';
+        return;
+      }
+
+      const rowsHtml = recentList.map((r, idx) => {
         const emp = empByNid.get(r.nid);
-        const groupLabel = emp ? `(Grup ${emp.shift})` : '';
-        
-        const statusLower = r.status.toLowerCase();
-        const isMasuk = statusLower.includes('datang') || statusLower.includes('masuk');
-        const isKeluar = statusLower.includes('pulang') || statusLower.includes('keluar');
-        
-        let colorStyle = '';
-        if (isMasuk) colorStyle = 'color: #2563eb; font-weight: 600;';
-        else if (isKeluar) colorStyle = 'color: #dc2626; font-weight: 600;';
+        const effShift = emp ? (effectiveShiftFor(emp, new Date(r.ts)) || emp.shift) : (r.shift || '-');
+        const isArrival = r.status === 'datang' || r.status === 'late';
+        const isLateRec = isArrival && emp && effShift !== 'OFF' ? !!calculateLateStatus(emp, r.ts, effShift) : !!r.late;
 
-        rowsHtml += `<tr>
-                      <td>${fmtTs(r.ts)}</td>
-                      <td style="${colorStyle}">${capStatus(r.status)}</td>
-                      <td>${r.nid}</td>
-                      <td style="${colorStyle}">${r.name}</td>
-                      <td>${CODE_TO_LABEL[r.shift] || r.shift || '-'} ${groupLabel}</td>
-                    </tr>`;
-      });
+        let badgeCls = 'dash-st-in', stLabel = 'Masuk';
+        if (r.status === 'pulang') { badgeCls = 'dash-st-out'; stLabel = 'Pulang'; }
+        else if (r.status === 'break_out') { badgeCls = 'dash-st-break'; stLabel = 'Izin Keluar'; }
+        else if (r.status === 'break_in') { badgeCls = 'dash-st-ret'; stLabel = 'Kembali'; }
+        else if (isLateRec) { badgeCls = 'dash-st-late'; stLabel = 'Terlambat'; }
 
-      if (data.length > 0) {
-          // Duplikasi untuk animasi gulir
-          tb.innerHTML = rowsHtml + rowsHtml;
-          
-          const wrap = tb.closest('.table-wrap');
-          const thead = tb.parentElement.querySelector('thead');
-          if (wrap && thead) {
-              thead.style.position = 'sticky';
-              thead.style.top = '0';
-              thead.style.zIndex = '10';
-              thead.style.backgroundColor = 'var(--surface, #ffffff)';
-              
-              wrap.style.overflow = 'hidden';
-              wrap.style.maxHeight = '250px';
-              
-              // Stop any previous animation cleanly (no listener leaks, no layout thrashing)
-              if (wrap._scrollCtrl) {
-                  wrap._scrollCtrl.active = false;
-                  cancelAnimationFrame(wrap._scrollCtrl.rafId);
-              }
-              if (!wrap._scrollPauseState) {
-                  wrap._scrollPauseState = { paused: false };
-                  wrap.addEventListener('mouseenter', () => wrap._scrollPauseState.paused = true);
-                  wrap.addEventListener('mouseleave', () => wrap._scrollPauseState.paused = false);
-                  wrap.addEventListener('touchstart', () => wrap._scrollPauseState.paused = true, { passive: true });
-                  wrap.addEventListener('touchend', () => wrap._scrollPauseState.paused = false, { passive: true });
-                  wrap.addEventListener('touchcancel', () => wrap._scrollPauseState.paused = false, { passive: true });
-              }
+        const d = new Date(r.ts);
+        const timeOnly = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        const grpTag = emp?.shift ? (emp.shift === 'DAYTIME' ? 'DT' : `Grup ${emp.shift}`) : '';
 
-              const ctrl = { active: true, rafId: 0 };
-              wrap._scrollCtrl = ctrl;
-              let scrollY = 0;
-              let halfHeight = tb.scrollHeight / 2;
-              const speed = 0.3;
+        return `<tr class="${idx === 0 ? 'dash-row-latest' : ''}">
+          <td class="dash-mono">${timeOnly}</td>
+          <td><span class="dash-st-badge ${badgeCls}">${stLabel}</span></td>
+          <td class="dash-mono-muted">${esc(r.nid)}</td>
+          <td class="dash-rec-name">${esc(emp?.name || r.name || r.nid)}</td>
+          <td><span class="dash-shift-mini">${esc(CODE_TO_LABEL[effShift] || effShift)}${grpTag ? ' • ' + esc(grpTag) : ''}</span></td>
+        </tr>`;
+      }).join('');
 
-              function animateTable() {
-                  if (!ctrl.active) return;
-                  if (!document.hidden && !wrap._scrollPauseState.paused) {
-                      const dash = document.getElementById('route-dashboard');
-                      if (!dash || !dash.classList.contains('hidden')) {
-                          if (halfHeight <= 0) halfHeight = tb.scrollHeight / 2;
-                          if (halfHeight > 0) {
-                              scrollY += speed;
-                              if (scrollY >= halfHeight) scrollY = 0;
-                              wrap.scrollTop = scrollY;
-                          }
-                      }
-                  }
-                  ctrl.rafId = requestAnimationFrame(animateTable);
-              }
-              ctrl.rafId = requestAnimationFrame(animateTable);
+      tb.innerHTML = rowsHtml;
+
+      if (wrap && recentList.length >= 2) {
+        if (!wrap._scrollState) {
+          wrap._scrollState = { hovered: false, manualPaused: false, wheelPauseUntil: 0 };
+          wrap.addEventListener('mouseenter', () => { wrap._scrollState.hovered = true; });
+          wrap.addEventListener('mouseleave', () => { wrap._scrollState.hovered = false; });
+          wrap.addEventListener('touchstart', () => { wrap._scrollState.hovered = true; }, { passive: true });
+          wrap.addEventListener('touchend', () => { wrap._scrollState.hovered = false; }, { passive: true });
+          wrap.addEventListener('wheel', () => { wrap._scrollState.wheelPauseUntil = Date.now() + 2500; }, { passive: true });
+
+          const btnRec = document.getElementById('btnToggleRecentScroll');
+          if (btnRec) {
+            btnRec.addEventListener('click', () => {
+              wrap._scrollState.manualPaused = !wrap._scrollState.manualPaused;
+              btnRec.textContent = wrap._scrollState.manualPaused ? '▶' : '⏸';
+              btnRec.title = wrap._scrollState.manualPaused ? 'Jalankan animasi aktivitas' : 'Jeda animasi aktivitas';
+              btnRec.classList.toggle('is-paused', wrap._scrollState.manualPaused);
+            });
           }
-      } else {
-          if (tb.closest('.table-wrap')?._scrollCtrl) {
-              tb.closest('.table-wrap')._scrollCtrl.active = false;
-              cancelAnimationFrame(tb.closest('.table-wrap')._scrollCtrl.rafId);
+        }
+
+        const btnRec = document.getElementById('btnToggleRecentScroll');
+        if (btnRec) btnRec.style.display = 'inline-grid';
+
+        requestAnimationFrame(() => {
+          if (window.innerWidth <= 768) return;
+          const baseBodyH = tb.offsetHeight;
+          const theadH = wrap.querySelector('thead')?.offsetHeight || 28;
+          const visibleRowsH = Math.max(60, wrap.clientHeight - theadH);
+
+          const ctrl = { active: true, rafId: 0, spotTimer: null };
+          wrap._scrollCtrl = ctrl;
+
+          // Mode 1: Seamless vertical ticker whenever rows fill/exceed the visible table area
+          if (baseBodyH > visibleRowsH - 12) {
+            tb.innerHTML = rowsHtml + rowsHtml;
+            let pos = 0;
+            let lastTs = 0;
+            const SPEED = 22; // smooth 22 px/sec live gate ticker
+
+            function tickRecent(nowTs) {
+              if (!ctrl.active) return;
+              const dash = document.getElementById('route-dashboard');
+              const st = wrap._scrollState;
+              const canRun = !document.hidden &&
+                window.innerWidth > 768 &&
+                (!dash || !dash.classList.contains('hidden')) &&
+                !st.hovered &&
+                !st.manualPaused &&
+                Date.now() > st.wheelPauseUntil;
+
+              if (canRun) {
+                if (lastTs > 0 && baseBodyH > 0) {
+                  const dt = Math.min(0.05, (nowTs - lastTs) / 1000);
+                  if (Math.abs(wrap.scrollTop - pos) > 4) pos = wrap.scrollTop;
+                  pos += SPEED * dt;
+                  if (pos >= baseBodyH) pos -= baseBodyH;
+                  wrap.scrollTop = pos;
+                }
+                lastTs = nowTs;
+              } else {
+                lastTs = 0;
+                pos = wrap.scrollTop;
+              }
+              ctrl.rafId = requestAnimationFrame(tickRecent);
+            }
+            ctrl.rafId = requestAnimationFrame(tickRecent);
           }
-          tb.innerHTML = '<tr><td colspan="5" style="text-align:center;">Tidak ada aktivitas</td></tr>';
+
+          // Mode 2 (always active subtly): smooth rotating live spotlight highlight across visible rows
+          let spotIdx = 0;
+          const trs = tb.querySelectorAll('tr');
+          if (trs.length > 0) trs[0].classList.add('dash-row-spotlight');
+          ctrl.spotTimer = setInterval(() => {
+            if (!ctrl.active || document.hidden || window.innerWidth <= 768) return;
+            const dash = document.getElementById('route-dashboard');
+            const st = wrap._scrollState;
+            if ((dash && dash.classList.contains('hidden')) || st.hovered || st.manualPaused) return;
+            const rows = tb.querySelectorAll('tr');
+            if (rows.length < 2) return;
+            rows.forEach(r => r.classList.remove('dash-row-spotlight'));
+            spotIdx = (spotIdx + 1) % recentList.length;
+            if (rows[spotIdx]) rows[spotIdx].classList.add('dash-row-spotlight');
+            if (rows[spotIdx + recentList.length]) rows[spotIdx + recentList.length].classList.add('dash-row-spotlight');
+          }, 1800);
+        });
       }
     });
 
-    // Update label "(3 terakhir hari ini)" menjadi "(10 terakhir hari ini)"
     const countLabels = document.querySelectorAll('#recentCount');
-    countLabels.forEach(lbl => lbl.textContent = '(10 terakhir hari ini)');
+    const recText = todayValid.length > recentList.length
+      ? `(${recentList.length} dari ${todayValid.length} hari ini)`
+      : `(${todayValid.length} aktivitas hari ini)`;
+    countLabels.forEach(lbl => lbl.textContent = recText);
+
     renderCurrentShiftPanel();
-    // Use standardized Global Overtime Renderer
     if (window.renderOvertimePanel) window.renderOvertimePanel();
     renderNewsWidgets();
     renderCompanyPresence();
@@ -1775,131 +2052,266 @@ window.addEventListener('DOMContentLoaded', () => {
     if (window.renderDashTopLateChart) window.renderDashTopLateChart();
   }
 
-  let _topLateCache = { ts: 0, data: null };
+  let _topLateCacheTs = 0;
   let _topLateFetching = false;
 
-  window.renderDashTopLateChart = async function() {
-    const ctx = document.getElementById('chartDashTopLate')?.getContext('2d');
+  window.renderDashTopLateChart = async function () {
+    const canvas = document.getElementById('chartDashTopLate');
+    const ctx = canvas?.getContext('2d');
     if (!ctx) return;
-    if (typeof Chart === 'undefined') return; // Ensure Chart is loaded
-    if (window.innerWidth <= 768) return; // Desktop-only chart (hidden on mobile)
+    if (typeof Chart === 'undefined') return;
+    if (window.innerWidth <= 768) return;
     if (_topLateFetching) return;
 
-    // Ambil timestamp awal bulan ini
-    const now = new Date();
-    const startOfMonthTs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-    
-    // Cache query 15 detik agar tidak mengirim 3x request identik saat startup/sync
-    let dataRange = [];
-    if (_topLateCache.data && (Date.now() - _topLateCache.ts) < 15000) {
-        dataRange = _topLateCache.data;
-    } else if (window.sb) {
-        _topLateFetching = true;
-        try {
-            const { data, error } = await window.sb.from('attendance')
-                .select('name, nid, late, ts, status')
-                .gte('ts', startOfMonthTs)
-                .in('status', ['datang', 'late'])
-                .eq('late', true);
-                
-            if (!error && data) {
-                dataRange = data;
-                _topLateCache = { ts: Date.now(), data };
-            } else {
-                dataRange = attendance.filter(a => a.ts >= startOfMonthTs && (a.status === 'datang' || a.status === 'late') && a.late);
-            }
-        } catch(e) {
-            dataRange = attendance.filter(a => a.ts >= startOfMonthTs && (a.status === 'datang' || a.status === 'late') && a.late);
-        } finally {
-            _topLateFetching = false;
-        }
-    } else {
-        // Fallback offline
-        dataRange = attendance.filter(a => a.ts >= startOfMonthTs && (a.status === 'datang' || a.status === 'late') && a.late);
-    }
-    
-    const lateMap = {};
-    const countedDays = new Set(); // Mencegah double-counting dalam hari yang sama
+    const nowDate = new Date();
+    const startOfMonthTs = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1, 0, 0, 0, 0).getTime();
 
-    dataRange.forEach(a => {
-        const key = a.nid || a.name;
-        
-        // Ambil tanggal (tanpa jam) untuk memastikan 1 late per orang per hari
-        const date = new Date(a.ts);
-        const dateKey = `${key}_${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-        
-        if (!countedDays.has(dateKey)) {
-            countedDays.add(dateKey);
-            
-            if (!lateMap[key]) {
-                lateMap[key] = { name: a.name || a.nid, count: 0 };
-            }
-            lateMap[key].count++;
-        }
+    // Ensure full paginated month history once every 30s when online (eliminates 1,000-row cap!)
+    if (window.sb && typeof window.ensureHistory === 'function' && (Date.now() - _topLateCacheTs) > 30000) {
+      _topLateFetching = true;
+      try {
+        await window.ensureHistory(startOfMonthTs, Date.now());
+        _topLateCacheTs = Date.now();
+      } catch (e) {
+        console.warn('TopLate history fetch failed:', e);
+      } finally {
+        _topLateFetching = false;
+      }
+    }
+
+    const empByNid = new Map();
+    employees.forEach(e => { if (e && e.nid) empByNid.set(String(e.nid).trim(), e); });
+
+    // Deduplicate to 1 EARLIEST arrival per (NID, local YYYY-MM-DD) — 100% consistent with General Report!
+    const earliestByEmpDay = new Map();
+    (window.attendance || attendance || []).forEach(a => {
+      if (!a || a.isGhost) return;
+      if (a.status !== 'datang' && a.status !== 'late') return;
+      const ts = Number(a.ts);
+      if (isNaN(ts) || ts < startOfMonthTs || ts > Date.now() + 300000) return;
+      const nid = String(a.nid || '').trim();
+      if (!nid) return;
+      const d = new Date(ts);
+      const ymd = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const key = `${nid}|${ymd}`;
+      const prev = earliestByEmpDay.get(key);
+      if (!prev || ts < prev.ts) earliestByEmpDay.set(key, { ...a, ts, nid });
     });
 
-    const sorted = Object.values(lateMap).sort((a, b) => b.count - a.count).slice(0, 10);
-    const labels = sorted.map(x => x.name);
-    const vals = sorted.map(x => x.count);
+    const lateMap = new Map();
+    earliestByEmpDay.forEach(rec => {
+      const emp = empByNid.get(rec.nid);
+      let isLate = false;
+      if (emp) {
+        let eff = effectiveShiftFor(emp, new Date(rec.ts));
+        if (eff === 'OFF' && new Date(rec.ts).getHours() < 7) {
+          const prevEff = effectiveShiftFor(emp, new Date(rec.ts - 86400000));
+          if (prevEff === 'M') eff = 'M';
+        }
+        isLate = (eff && eff !== 'OFF') ? !!calculateLateStatus(emp, rec.ts, eff) : false;
+      } else {
+        isLate = !!rec.late || rec.status === 'late';
+      }
+      if (!isLate) return;
+      const cur = lateMap.get(rec.nid) || { name: emp?.name || rec.name || rec.nid, nid: rec.nid, count: 0 };
+      cur.count++;
+      lateMap.set(rec.nid, cur);
+    });
 
-    // Update in-place if chart already exists to avoid destroy/recreate flicker
-    if (window.dashTopLateChart && window.dashTopLateChart.canvas === ctx.canvas) {
-        window.dashTopLateChart.data.labels = labels;
-        window.dashTopLateChart.data.datasets[0].data = vals;
-        window.dashTopLateChart.update('none');
-    } else {
-        if (window.dashTopLateChart) window.dashTopLateChart.destroy();
-        window.dashTopLateChart = new Chart(ctx, {
-            type: 'line', // User asked for "hidup bergerak"
-            data: {
-                labels: labels,
-                datasets: [{
-                    label: 'Total Terlambat',
-                    data: vals,
-                    borderColor: '#dc2626',
-                    backgroundColor: 'rgba(220, 38, 38, 0.1)',
-                    borderWidth: 3,
-                    borderDash: [10, 10], // Added dashed line for moving effect
-                    fill: true,
-                    tension: 0.4, // Smooth curve
-                    pointBackgroundColor: '#dc2626',
-                    pointRadius: 4,
-                    pointHoverRadius: 6
-                }]
-            },
-            options: { 
-                responsive: true, 
-                maintainAspectRatio: false, 
-                animation: {
-                    duration: 800,
-                    easing: 'easeOutQuart'
-                },
-                scales: { 
-                    x: { display: true, ticks: { maxRotation: 45, minRotation: 0, font: { size: 10 } } },
-                    y: { beginAtZero: true, ticks: { stepSize: 1, display: false }, grid: { display: false } }
-                },
-                plugins: {
-                    legend: { display: false }
-                }
-            }
-        });
+    const sorted = Array.from(lateMap.values())
+      .sort((a, b) => (b.count - a.count) || a.name.localeCompare(b.name, 'id'))
+      .slice(0, 10);
+
+    const hasLate = sorted.length > 0;
+    const labels = hasLate ? sorted.map(x => x.name) : ['Belum ada keterlambatan bulan ini'];
+    const vals = hasLate ? sorted.map(x => x.count) : [0];
+
+    const badgeEl = document.getElementById('dashTopLateBadge');
+    if (badgeEl) {
+      const totLateEvents = sorted.reduce((s, x) => s + x.count, 0);
+      badgeEl.textContent = hasLate ? `${sorted.length} Orang • ${totLateEvents}x` : 'Nihil';
     }
 
-    // Animate the line only when dashboard is active and visible
-    if (!window._dashTopLateAnimInterval) {
-        window._dashTopLateAnimInterval = setInterval(() => {
-            if (document.hidden || window.innerWidth <= 768) return;
-            const dashRoute = document.getElementById('route-dashboard');
-            if (dashRoute && dashRoute.classList.contains('hidden')) return;
-            if (window.dashTopLateChart && window.dashTopLateChart.data && window.dashTopLateChart.data.datasets && window.dashTopLateChart.data.datasets[0]) {
-                let offset = window.dashTopLateChart.data.datasets[0].borderDashOffset || 0;
-                window.dashTopLateChart.data.datasets[0].borderDashOffset = offset - 1;
-                window.dashTopLateChart.update('none'); // Update without triggering full animation
-            } else {
-                clearInterval(window._dashTopLateAnimInterval);
-                window._dashTopLateAnimInterval = null;
+    // Stop old CPU-burning 120ms dash-offset interval if any
+    if (window._dashTopLateAnimInterval) {
+      clearInterval(window._dashTopLateAnimInterval);
+      window._dashTopLateAnimInterval = null;
+    }
+
+    const existing = Chart.getChart(canvas);
+    if (existing) {
+      try { existing.destroy(); } catch (e) { }
+    }
+
+    // Track spotlight index & hover state cleanly on canvas
+    let spotlightIdx = 0;
+    let dashOffset = 0;
+    let chartHovered = false;
+    if (!canvas._topLateHoverBound) {
+      canvas._topLateHoverBound = true;
+      canvas.addEventListener('mouseenter', () => { chartHovered = true; canvas._topLateHovered = true; });
+      canvas.addEventListener('mouseleave', () => { chartHovered = false; canvas._topLateHovered = false; });
+    }
+    canvas._topLateHovered = false;
+
+    const searchKeys = sorted.map(x => x.nid || x.name);
+
+    // Lightweight inline plugin: draws clean integer counts above each bar
+    const topLateValuePlugin = {
+      id: 'topLateValuePlugin',
+      afterDatasetsDraw(chart) {
+        if (!hasLate) return;
+        const { ctx: c } = chart;
+        const meta = chart.getDatasetMeta(0);
+        if (!meta || !meta.data) return;
+        c.save();
+        c.textAlign = 'center';
+        c.textBaseline = 'bottom';
+        meta.data.forEach((bar, i) => {
+          const val = vals[i];
+          if (!val) return;
+          const isFocus = i === spotlightIdx;
+          c.font = isFocus ? '800 11px Inter, system-ui, sans-serif' : '700 10px Inter, system-ui, sans-serif';
+          c.fillStyle = isFocus ? '#b91c1c' : '#64748b';
+          c.fillText(`${val}x`, bar.x, bar.y - 5);
+        });
+        c.restore();
+      }
+    };
+
+    const makeBarColors = (activeIdx) => vals.map((_, i) =>
+      !hasLate ? '#e2e8f0' : (i === activeIdx ? '#dc2626' : 'rgba(220, 38, 38, 0.58)')
+    );
+    const makeBarBorders = (activeIdx) => vals.map((_, i) =>
+      !hasLate ? 'transparent' : (i === activeIdx ? '#ffd100' : '#dc2626')
+    );
+
+    const datasets = [
+      {
+        type: 'bar',
+        label: 'Total Terlambat (kali)',
+        data: vals,
+        backgroundColor: makeBarColors(0),
+        borderColor: makeBarBorders(0),
+        borderWidth: vals.map((_, i) => (hasLate && i === 0 ? 2 : 0)),
+        borderRadius: 6,
+        maxBarThickness: 28,
+        order: 2
+      }
+    ];
+
+    if (hasLate && vals.length > 1) {
+      datasets.push({
+        type: 'line',
+        label: 'Tren Keterlambatan',
+        data: vals,
+        borderColor: '#005b96',
+        backgroundColor: 'rgba(0, 174, 239, 0.08)',
+        borderWidth: 2,
+        borderDash: [7, 5],
+        borderDashOffset: 0,
+        tension: 0.35,
+        fill: false,
+        pointRadius: vals.map((_, i) => (i === 0 ? 5 : 3)),
+        pointBackgroundColor: vals.map((_, i) => (i === 0 ? '#ffd100' : '#00aeef')),
+        pointBorderColor: '#003a6b',
+        pointBorderWidth: 1.5,
+        order: 1
+      });
+    }
+
+    window.dashTopLateChart = new Chart(ctx, {
+      data: { labels, datasets },
+      plugins: [topLateValuePlugin],
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: {
+          duration: 850,
+          easing: 'easeOutQuart'
+        },
+        onHover: (e, activeEls) => {
+          if (e.native && e.native.target) {
+            e.native.target.style.cursor = (hasLate && activeEls && activeEls.length > 0) ? 'pointer' : 'default';
+          }
+        },
+        onClick: (e, activeEls) => {
+          if (!hasLate || !activeEls || activeEls.length === 0) return;
+          const idx = activeEls[0].index;
+          const key = searchKeys[idx];
+          if (key) {
+            const navLink = document.querySelector('.navlink[data-route="employees"]');
+            if (navLink) navLink.click();
+            setTimeout(() => {
+              const searchBox = document.getElementById('searchEmp');
+              if (searchBox) {
+                searchBox.value = key;
+                searchBox.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+            }, 300);
+          }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            enabled: hasLate,
+            filter: (item) => item.datasetIndex === 0,
+            callbacks: {
+              label: (c) => ` ${c.parsed.y} kali terlambat bulan ini (klik untuk profil)`
             }
-        }, 120); // lightweight flowing effect when visible
+          }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: { maxRotation: 28, minRotation: 0, font: { size: 10, weight: '600' }, color: '#334155' }
+          },
+          y: {
+            beginAtZero: true,
+            suggestedMax: Math.max(5, Math.max(...vals, 0) + 1),
+            grid: { color: '#f1f5f9' },
+            ticks: { stepSize: 1, precision: 0, color: '#64748b', font: { size: 10 } }
+          }
+        }
+      }
+    });
+
+    // Smooth lightweight live animation (flowing dashed trend + rotating spotlight bar)
+    // Automatically pauses on hover, background tab, mobile, or off-dashboard
+    if (hasLate) {
+      let tickCounter = 0;
+      window._dashTopLateAnimInterval = setInterval(() => {
+        if (document.hidden || window.innerWidth <= 768 || canvas._topLateHovered || chartHovered) return;
+        const dashRoute = document.getElementById('route-dashboard');
+        if (dashRoute && dashRoute.classList.contains('hidden')) return;
+        const ch = window.dashTopLateChart;
+        if (!ch || !ch.data || !ch.data.datasets || !ch.data.datasets[0]) {
+          clearInterval(window._dashTopLateAnimInterval);
+          window._dashTopLateAnimInterval = null;
+          return;
+        }
+
+        tickCounter++;
+        // Flow the dashed trend overlay smoothly every tick (180ms)
+        if (ch.data.datasets[1]) {
+          dashOffset = (dashOffset - 2) % 24;
+          ch.data.datasets[1].borderDashOffset = dashOffset;
+        }
+
+        // Rotate glowing spotlight highlight across Top 10 bars every ~1.8s (10 ticks)
+        if (tickCounter % 10 === 0 && vals.length > 1) {
+          spotlightIdx = (spotlightIdx + 1) % vals.length;
+          ch.data.datasets[0].backgroundColor = makeBarColors(spotlightIdx);
+          ch.data.datasets[0].borderColor = makeBarBorders(spotlightIdx);
+          ch.data.datasets[0].borderWidth = vals.map((_, i) => (i === spotlightIdx ? 2 : 0));
+          if (ch.data.datasets[1]) {
+            ch.data.datasets[1].pointRadius = vals.map((_, i) => (i === spotlightIdx ? 5.5 : 3));
+            ch.data.datasets[1].pointBackgroundColor = vals.map((_, i) => (i === spotlightIdx ? '#ffd100' : '#00aeef'));
+          }
+        }
+
+        ch.update('none');
+      }, 180);
     }
   };
 
@@ -2476,243 +2888,335 @@ function fs(btnSel, targetSel) {
   // Explicitly expose handleScan to window for mobile-camera.js
   window.handleScan = handleScan;
 
-  // == NEW REPORT: Analisis Izin/Istirahat (Full Page) ==
+  // == NEW REPORT: Analisis Izin/Istirahat (Full Page — 100% Accuracy Engine) ==
+  let analysisListenersBound = false;
+
   function renderAnalysisPage() {
     // Default month to current if empty
     const mPicker = $('#filterAnalysisMonth');
     if (mPicker && !mPicker.value) mPicker.value = todayISO().slice(0, 7);
 
-    // Populate Company Filter
+    // Populate Company Filter (preserving current selection)
     const cSel = $('#filterAnalysisCompany');
     if (cSel) {
       const currentVal = cSel.value;
-      const companies = [...new Set(employees.map(e => (e.company || '').trim()).filter(Boolean))].sort();
+      const companies = [...new Set(employees.map(e => (e.company || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'));
       cSel.innerHTML = '<option value="">Semua Perusahaan</option>' +
         companies.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-      cSel.value = currentVal;
+      if (currentVal && companies.includes(currentVal)) cSel.value = currentVal;
     }
+
+    if (!analysisListenersBound) {
+      analysisListenersBound = true;
+      $('#filterAnalysisMonth')?.addEventListener('change', () => window.renderBreakAnalysis());
+      $('#filterAnalysisCompany')?.addEventListener('change', () => window.renderBreakAnalysis());
+      $('#filterAnalysisSearch')?.addEventListener('input', () => window.renderBreakAnalysis(true));
+    }
+
+    // Auto-load current month immediately when opening the page
+    window.renderBreakAnalysis();
   }
 
-  // NEW: Helper for human readable duration
+  // Human readable duration
   function formatDuration(mins) {
-    if (mins < 60) return mins + 'm';
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
+    const mTotal = Math.max(0, Math.round(mins || 0));
+    if (mTotal < 60) return mTotal + 'm';
+    const h = Math.floor(mTotal / 60);
+    const m = mTotal % 60;
     return m > 0 ? `${h}j ${m}m` : `${h}j`;
   }
 
-  window.renderBreakAnalysis = async function () {
+  // SINGLE SOURCE OF TRUTH for Break Analysis UI & PDF Export (100% identical!)
+  async function computeBreakAnalysisData(monthStr, companyFilter, skipFetch = false) {
+    const parts = String(monthStr || '').split('-').map(Number);
+    if (parts.length !== 2 || parts.some(isNaN)) {
+      return { sorted: [], totalSessions: 0, completedSessions: 0, pendingSessions: 0, totalDurationMins: 0, avgDurationMins: 0 };
+    }
+    const [year, month] = parts;
+    const start = new Date(year, month - 1, 1, 0, 0, 0, 0).getTime();
+    const end = new Date(year, month, 0, 23, 59, 59, 999).getTime();
+
+    // Fetch full paginated history with -24h lookback & +12h lookahead (catches cross-month returns!)
+    if (!skipFetch && typeof window.ensureHistory === 'function') {
+      await window.ensureHistory(start - 86400000, end + (12 * 3600 * 1000));
+    }
+
+    const empMap = new Map();
+    (window.employees || employees || []).forEach(e => {
+      if (e && e.nid) empMap.set(String(e.nid).trim(), e);
+    });
+
+    const targetComp = String(companyFilter || '').trim();
+    const rawList = (window.attendance || attendance || [])
+      .filter(a => {
+        if (!a || a.isGhost) return false;
+        const ts = Number(a.ts);
+        if (isNaN(ts) || ts < (start - 86400000) || ts > (end + 12 * 3600 * 1000)) return false;
+        return a.status === 'break_out' || a.status === 'break_in' || a.status === 'pulang' || a.status === 'datang';
+      })
+      .map(a => ({ ...a, ts: Number(a.ts), nid: String(a.nid || '').trim() }))
+      .filter(a => a.nid !== '')
+      .sort((a, b) => a.ts - b.ts);
+
+    // Pair break_out -> break_in per NID accurately:
+    // - Anti double-tap: ignore duplicate break_out within 2 minutes of an open break_out
+    // - Max session duration sanity cap: 12 hours (prevents pairing across separate days!)
+    // - A shift boundary ('pulang' or new 'datang') closes an open break_out as unreturned instead of pairing next day
+    const MAX_BREAK_MS = 12 * 3600 * 1000;
+    const DOUBLE_TAP_MS = 2 * 60 * 1000;
+    const grouped = new Map();
+
+    rawList.forEach(r => {
+      const emp = empMap.get(r.nid);
+      const comp = String(emp?.company || r.company || '').trim();
+      const name = String(emp?.name || r.name || r.nid).trim();
+      if (targetComp && comp !== targetComp) return;
+
+      if (!grouped.has(r.nid)) {
+        grouped.set(r.nid, { nid: r.nid, name, company: comp || '-', sessions: [] });
+      }
+      const entry = grouped.get(r.nid);
+      const sessions = entry.sessions;
+      const last = sessions.length > 0 ? sessions[sessions.length - 1] : null;
+
+      if (r.status === 'break_out') {
+        if (last && !last.in && !last.closedByShift && (r.ts - last.out) <= DOUBLE_TAP_MS) {
+          return; // Ignore accidental double-tap break_out
+        }
+        sessions.push({ out: r.ts, in: null, closedByShift: false });
+      } else if (r.status === 'break_in') {
+        if (last && last.out && !last.in && !last.closedByShift) {
+          const diff = r.ts - last.out;
+          if (diff > 0 && diff <= MAX_BREAK_MS) {
+            last.in = r.ts;
+          }
+        }
+      } else if (r.status === 'pulang' || r.status === 'datang') {
+        // Shift boundary: do not let a subsequent day's break_in pair with a stale open break_out
+        if (last && !last.in) {
+          last.closedByShift = true;
+        }
+      }
+    });
+
+    const sorted = [];
+    grouped.forEach(val => {
+      // Include sessions whose break_out happened in [start, end], OR started before start and returned in [start, end]
+      const validSessions = val.sessions.filter(s => {
+        if (!s.out) return false;
+        if (s.out >= start && s.out <= end) return true;
+        if (s.out < start && s.in && s.in >= start && s.in <= end) return true;
+        return false;
+      });
+
+      if (validSessions.length > 0) {
+        let empTotalMins = 0;
+        let empPending = 0;
+        validSessions.forEach(s => {
+          if (s.out && s.in) empTotalMins += Math.round((s.in - s.out) / 60000);
+          else empPending++;
+        });
+        sorted.push({
+          nid: val.nid,
+          name: val.name,
+          company: val.company,
+          sessions: validSessions,
+          count: validSessions.length,
+          totalMins: empTotalMins,
+          pendingCount: empPending
+        });
+      }
+    });
+
+    // Sort by frequency desc, then total duration desc, then name asc
+    sorted.sort((a, b) => (b.count - a.count) || (b.totalMins - a.totalMins) || a.name.localeCompare(b.name, 'id'));
+
+    let totalSessions = 0;
+    let totalDurationMins = 0;
+    let completedSessions = 0;
+    let pendingSessions = 0;
+
+    sorted.forEach(row => {
+      totalSessions += row.sessions.length;
+      row.sessions.forEach(s => {
+        if (s.out && s.in) {
+          totalDurationMins += Math.round((s.in - s.out) / 60000);
+          completedSessions++;
+        } else {
+          pendingSessions++;
+        }
+      });
+    });
+
+    const avgDurationMins = completedSessions > 0 ? Math.round(totalDurationMins / completedSessions) : 0;
+    return { sorted, totalSessions, completedSessions, pendingSessions, totalDurationMins, avgDurationMins };
+  }
+
+  window.renderBreakAnalysis = async function (skipFetch = false) {
     const m = $('#filterAnalysisMonth')?.value;
     const c = $('#filterAnalysisCompany')?.value || '';
+    const searchQ = ($('#filterAnalysisSearch')?.value || '').trim().toLowerCase();
     const tbody = $('#tableAnalysis tbody');
     if (!tbody) return;
 
     if (!m) { toast('Pilih bulan terlebih dahulu.'); return; }
 
-    // Show loading state
-    const originalContent = tbody.innerHTML;
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px;">Mengambil data...</td></tr>';
+    if (!skipFetch) {
+      tbody.innerHTML = '<tr><td colspan="6" class="anl-empty-cell">⏳ Mengambil dan memverifikasi data izin keluar...</td></tr>';
+    }
 
-    // Hide summary cards during loading
     const elCards = document.getElementById('analysisSummaryCards');
-    if (elCards) elCards.style.display = 'none';
+    if (elCards) elCards.style.display = 'grid';
 
     try {
-      const start = new Date(m + '-01T00:00:00').getTime();
-      const year = parseInt(m.split('-')[0]), month = parseInt(m.split('-')[1]);
-      const end = new Date(year, month, 0, 23, 59, 59).getTime();
+      const data = await computeBreakAnalysisData(m, c, skipFetch);
+      let rows = data.sorted;
 
-      // Fetch history for the selected month (include 1 day before for cross-boundary breaks)
-      if (typeof window.ensureHistory === 'function') {
-        await window.ensureHistory(start - 86400000, end);
+      if (searchQ) {
+        rows = rows.filter(r =>
+          r.name.toLowerCase().includes(searchQ) ||
+          r.nid.toLowerCase().includes(searchQ) ||
+          r.company.toLowerCase().includes(searchQ)
+        );
       }
 
-      // Filter Data (include 1 day before)
-      let rawBreaks = attendance.filter(a => a.ts >= (start - 86400000) && a.ts <= end && (a.status === 'break_out' || a.status === 'break_in'));
-
-      // Filter Company if selected
-      if (c) {
-        rawBreaks = rawBreaks.filter(b => (b.company || '').trim() === c);
-      }
-
-      // Group by NID and pairwise logic
-      const grouped = {};
-      rawBreaks.sort((a, b) => a.ts - b.ts); // Ensure time order for pairing
-
-      rawBreaks.forEach(r => {
-        if (!grouped[r.nid]) grouped[r.nid] = { name: r.name, company: r.company, sessions: [], lastOut: null };
-
-        if (r.status === 'break_out') {
-          grouped[r.nid].lastOut = r.ts;
-          // Push partial session
-          grouped[r.nid].sessions.push({ out: r.ts, in: null });
-        } else if (r.status === 'break_in') {
-          // Find last open session
-          const sessions = grouped[r.nid].sessions;
-          const last = sessions[sessions.length - 1];
-          if (last && last.out && !last.in) {
-            last.in = r.ts;
+      // Recalculate summary strictly on displayed rows so cards === table 100%!
+      let shownSessions = 0, shownCompleted = 0, shownPending = 0, shownMins = 0;
+      rows.forEach(r => {
+        shownSessions += r.sessions.length;
+        r.sessions.forEach(s => {
+          if (s.out && s.in) {
+            shownMins += Math.round((s.in - s.out) / 60000);
+            shownCompleted++;
           } else {
-            // Orphan break_in? Ignore or log?
+            shownPending++;
           }
-        }
-      });
-
-      // Convert to array, filter out sessions outside selected month, and sum valid sessions
-      const sorted = [];
-      for (const [nid, val] of Object.entries(grouped)) {
-        // Only keep sessions that touch the current month
-        const validSessions = val.sessions.filter(s => {
-           const sOut = s.out || 0;
-           const sIn = s.in || end; // if not back yet, assume it reaches end
-           return sOut <= end && sIn >= start;
         });
+      });
+      const shownAvg = shownCompleted > 0 ? Math.round(shownMins / shownCompleted) : 0;
+      const formattedAvg = shownCompleted > 0 ? formatDuration(shownAvg) : '—';
 
-        if (validSessions.length > 0) {
-           sorted.push({ nid, ...val, sessions: validSessions, count: validSessions.length });
-        }
-      }
-      sorted.sort((a, b) => b.count - a.count);
+      const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+      setTxt('analysisSummaryTotalEmp', String(rows.length));
+      setTxt('analysisSummaryTotalEmpSub', `${new Set(rows.map(r => r.company)).size} perusahaan tercatat`);
+      setTxt('analysisSummaryTotalFreq', String(shownSessions));
+      setTxt('analysisSummaryTotalFreqSub', `${shownCompleted} selesai • ${shownPending} belum kembali`);
+      setTxt('analysisSummaryAvgDuration', formattedAvg);
+      setTxt('analysisSummaryAvgDurationSub', shownCompleted > 0 ? `Total akumulasi: ${formatDuration(shownMins)}` : 'Belum ada sesi selesai');
 
-      // Render
-      if (sorted.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:20px;">Tidak ada data izin keluar pada bulan ${m} ${c ? 'untuk ' + c : ''}.</td></tr>`;
-        if (elCards) elCards.style.display = 'none';
+      // Update Header Banner Pills
+      setTxt('anlHdrPeriod', m);
+      setTxt('anlHdrSessions', String(shownSessions));
+      setTxt('anlHdrPending', String(shownPending));
+      setTxt('anlCountPill', `${rows.length} Karyawan`);
+
+      if (rows.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="6" class="anl-empty-cell">
+              <div class="anl-empty-title">Tidak ada data izin keluar untuk periode ${esc(m)}</div>
+              <div class="anl-empty-sub">${c || searchQ ? 'Coba ubah filter perusahaan atau kata kunci pencarian.' : 'Belum ada catatan scan Izin Keluar pada bulan terpilih.'}</div>
+            </td>
+          </tr>`;
         return;
       }
 
-      // Hitung ringkasan statistik
-      let totalSessionsCount = 0;
-      let totalDurationMins = 0;
-      let completedSessionsCount = 0;
+      const hm = (ts) => ts ? `${pad(new Date(ts).getHours())}:${pad(new Date(ts).getMinutes())}` : '...';
+      const dt = (ts) => ts ? `${pad(new Date(ts).getDate())}/${pad(new Date(ts).getMonth() + 1)}` : '';
 
-      sorted.forEach(row => {
-        totalSessionsCount += row.sessions.length;
-        row.sessions.forEach(s => {
-          if (s.out && s.in) {
-            const mins = Math.round((s.in - s.out) / 60000);
-            totalDurationMins += mins;
-            completedSessionsCount++;
-          }
-        });
-      });
-
-      const avgDurationMins = completedSessionsCount > 0 ? Math.round(totalDurationMins / completedSessionsCount) : 0;
-      const formattedAvg = avgDurationMins > 0 ? formatDuration(avgDurationMins) : '—';
-
-      const elTotalEmp = document.getElementById('analysisSummaryTotalEmp');
-      const elTotalFreq = document.getElementById('analysisSummaryTotalFreq');
-      const elAvgDuration = document.getElementById('analysisSummaryAvgDuration');
-
-      if (elTotalEmp) elTotalEmp.textContent = sorted.length;
-      if (elTotalFreq) elTotalFreq.textContent = totalSessionsCount;
-      if (elAvgDuration) elAvgDuration.textContent = formattedAvg;
-
-      if (elCards) elCards.style.display = 'grid';
-
-      const hm = (ts) => ts ? new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '...';
-      const dt = (ts) => ts ? new Date(ts).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit' }) : '';
-
-      // Toggles extra breaks visibility
-      window.toggleExtraBreaks = function(nid, btn, count) {
-        const extras = document.querySelectorAll(`.extra-${nid}`);
+      // Safe toggle by row index (fixes crash on NIDs containing dots like "005050CV.TF"!)
+      window.toggleExtraBreaks = function (rowKey, btn, count) {
+        const extras = document.querySelectorAll(`[data-extra-row="${rowKey}"]`);
         if (extras.length === 0) return;
-        const isHidden = extras[0].style.display === 'none';
-        extras.forEach(el => el.style.display = isHidden ? 'inline-flex' : 'none');
+        const isHidden = extras[0].classList.contains('is-hidden');
+        extras.forEach(el => el.classList.toggle('is-hidden', !isHidden));
         if (isHidden) {
-          btn.innerHTML = `Sembunyikan`;
-          btn.style.background = '#f3f4f6';
-          btn.style.color = '#4b5563';
-          btn.style.borderColor = '#d1d5db';
+          btn.textContent = 'Sembunyikan';
+          btn.classList.add('is-expanded');
         } else {
-          btn.innerHTML = `+${count} Sesi Lainnya`;
-          btn.style.background = 'var(--primary-100)';
-          btn.style.color = 'var(--primary-700)';
-          btn.style.borderColor = 'var(--primary-200)';
+          btn.textContent = `+${count} Sesi Lainnya`;
+          btn.classList.remove('is-expanded');
         }
       };
 
-      tbody.innerHTML = sorted.map((row, i) => {
+      tbody.innerHTML = rows.map((row, i) => {
         const rank = i + 1;
-        // Format sessions as premium chips
+        const rankCls = rank === 1 ? 'rank-1' : (rank === 2 ? 'rank-2' : (rank === 3 ? 'rank-3' : ''));
+        const safeKey = `r${i}`;
+        const safeNidArg = esc(row.nid).replace(/'/g, "\\'");
+
         const sessionHtmls = row.sessions.map((s, idx) => {
           const tDate = dt(s.out);
           const tOut = hm(s.out);
           const tIn = hm(s.in);
           const isPending = !s.in;
+          const mins = (s.out && s.in) ? Math.round((s.in - s.out) / 60000) : 0;
+          const isLong = !isPending && mins > 60;
 
-          let durHtml = '';
-          if (s.out && s.in) {
-            const mins = Math.round((s.in - s.out) / 60000);
-            const isLong = mins > 60;
-            const durColor = isLong ? '#b91c1c' : '#4b5563';
-            const fontWeight = isLong ? '700' : '500';
-            durHtml = `<span style="color:${durColor}; font-weight:${fontWeight}; margin-left:4px; font-size:0.7rem;">(${formatDuration(mins)})</span>`;
-          } else {
-            durHtml = `<span style="color:#ef4444; font-weight:700; margin-left:4px; font-size:0.7rem;">(Belum Kembali)</span>`;
-          }
+          const durHtml = isPending
+            ? `<span class="anl-dur-pending">(Belum Kembali)</span>`
+            : `<span class="anl-dur ${isLong ? 'is-long' : ''}">(${formatDuration(mins)})</span>`;
 
-          const chipBg = isPending ? '#fef2f2' : 'var(--primary-50)';
-          const chipBorder = isPending ? '1px solid #fecaca' : '1px solid var(--primary-200)';
-          const chipColor = isPending ? '#991b1b' : 'var(--primary-700)';
-          const dateColor = isPending ? '#b91c1c' : 'var(--primary-600)';
+          const chipCls = isPending ? 'anl-chip is-pending' : (isLong ? 'anl-chip is-long' : 'anl-chip');
+          const hiddenAttr = idx >= 3 ? ` data-extra-row="${safeKey}"` : '';
+          const hiddenCls = idx >= 3 ? ' is-hidden' : '';
 
-          const displayStyle = idx < 3 ? 'inline-flex' : 'none';
-          const extraClass = idx >= 3 ? `extra-${row.nid}` : '';
-
-          return `<div class="${extraClass}" style="display: ${displayStyle}; align-items: center; background: ${chipBg}; border: ${chipBorder}; color: ${chipColor}; padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 500; gap: 2px; transition: all 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.02); height: 26px; box-sizing: border-box;">
-                 <span style="color:${dateColor}; font-weight:700; margin-right:4px;">${tDate}</span>
-                 <span>${tOut} - ${tIn}</span>
-                 ${durHtml}
-                 <button onclick="deleteBreakSession(${s.out}, ${s.in || 'null'})" title="Hapus Sesi" style="background:none; border:none; color:#ef4444; cursor:pointer; margin-left:6px; font-size:1.2em; line-height:1; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%; transition:all 0.2s; padding:0;" onmouseover="this.style.background='rgba(239,68,68,0.15)'; this.style.color='#b91c1c';" onmouseout="this.style.background='none'; this.style.color='#ef4444';">&times;</button>
-            </div>`;
+          return `<div class="${chipCls}${hiddenCls}"${hiddenAttr}>
+            <span class="anl-chip-date">${tDate}</span>
+            <span class="anl-chip-time">${tOut}–${tIn}</span>
+            ${durHtml}
+            <button type="button" class="anl-chip-del" onclick="deleteBreakSession(${s.out}, ${s.in || 'null'}, '${safeNidArg}')" title="Hapus Sesi">&times;</button>
+          </div>`;
         });
 
-        // Add toggle button if there are more than 3 sessions
         let toggleBtnHtml = '';
         if (row.sessions.length > 3) {
           const extraCount = row.sessions.length - 3;
-          toggleBtnHtml = `<button onclick="toggleExtraBreaks('${row.nid}', this, ${extraCount})" style="background: var(--primary-100); border: 1px solid var(--primary-200); color: var(--primary-700); border-radius: 6px; padding: 4px 10px; font-size: 0.7rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; height: 26px; transition: all 0.2s; box-sizing: border-box;" onmouseover="this.style.background='var(--primary-200)'" onmouseout="this.style.background='var(--primary-100)'">+${extraCount} Sesi Lainnya</button>`;
+          toggleBtnHtml = `<button type="button" class="anl-toggle-btn" onclick="toggleExtraBreaks('${safeKey}', this, ${extraCount})">+${extraCount} Sesi Lainnya</button>`;
         }
 
-        const detailsContainer = `<div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
-          ${sessionHtmls.join('')}
-          ${toggleBtnHtml}
-        </div>`;
-
         return `<tr>
-                  <td style="text-align:center; font-weight:bold;">${rank}</td>
-                  <td><code style="font-family: monospace; font-size: 0.9rem; font-weight: 600; color: #374151;">${row.nid}</code></td>
-                  <td style="font-weight: 600; color: #1f2937;">${row.name}</td>
-                  <td style="color: #4b5563;">${row.company || '-'}</td>
-                  <td style="text-align:center; font-weight:bold; font-size:1.15rem; color:var(--orange-600)">${row.count}</td>
-                  <td>${detailsContainer}</td>
-              </tr>`;
+          <td class="td-center"><span class="anl-rank-badge ${rankCls}">${rank}</span></td>
+          <td><span class="anl-nid">${esc(row.nid)}</span></td>
+          <td><div class="anl-name">${esc(row.name)}</div></td>
+          <td><span class="anl-comp">${esc(row.company)}</span></td>
+          <td class="td-center">
+            <span class="anl-freq-pill">${row.count}x</span>
+            ${row.totalMins > 0 ? `<div class="anl-freq-sub">${formatDuration(row.totalMins)}</div>` : ''}
+          </td>
+          <td>
+            <div class="anl-chips-wrap">
+              ${sessionHtmls.join('')}
+              ${toggleBtnHtml}
+            </div>
+          </td>
+        </tr>`;
       }).join('');
-
     } catch (error) {
-      console.error("Gagal menganalisis izin:", error);
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:20px; color:red;">Gagal memuat data: ${error.message}</td></tr>`;
+      console.error('Gagal menganalisis izin:', error);
+      tbody.innerHTML = `<tr><td colspan="6" class="anl-empty-cell" style="color:#b91c1c;">Gagal memuat data: ${esc(error.message)}</td></tr>`;
     }
   };
 
-  window.deleteBreakSession = async function (tsOut, tsIn) {
+  window.deleteBreakSession = async function (tsOut, tsIn, nid) {
     if (!confirm('Apakah Anda yakin ingin menghapus data izin/istirahat ini?')) return;
 
-    // Hapus dari array lokal (filter keluar tsOut dan tsIn)
-    attendance = attendance.filter(a => a.ts !== tsOut && a.ts !== tsIn);
+    // Filter out strictly matching NID + timestamps so concurrent records of other employees are never touched
+    attendance = attendance.filter(a => {
+      const sameNid = !nid || String(a.nid || '').trim() === String(nid).trim();
+      if (!sameNid) return true;
+      return Number(a.ts) !== Number(tsOut) && (!tsIn || Number(a.ts) !== Number(tsIn));
+    });
     save(LS_ATT, attendance);
     syncGlobals();
 
-    // Tampilkan ulang
-    window.renderBreakAnalysis();
+    window.renderBreakAnalysis(true);
     renderDashboard();
 
-    // Hapus dari server
     try {
       await delAttendance(tsOut);
       if (tsIn) await delAttendance(tsIn);
-      toast('Data berhasil dihapus dari server.');
+      toast('Data izin berhasil dihapus.');
     } catch (err) {
       console.error(err);
       toast('Gagal hapus server: ' + err.message);
@@ -2724,97 +3228,76 @@ function fs(btnSel, targetSel) {
       try { await window.ensureJsPDF(); } catch (e) { console.error(e); }
     }
     const { jsPDF } = window.jspdf || {};
-    if (!jsPDF) { alert("Library jsPDF belum dimuat."); return; }
+    if (!jsPDF) { alert('Library jsPDF belum dimuat.'); return; }
 
     const m = $('#filterAnalysisMonth')?.value;
     const c = $('#filterAnalysisCompany')?.value || '';
     if (!m) { toast('Pilih bulan terlebih dahulu.'); return; }
 
-    const start = new Date(m + '-01T00:00:00').getTime();
-    const year = parseInt(m.split('-')[0]), month = parseInt(m.split('-')[1]);
-    const end = new Date(year, month, 0, 23, 59, 59).getTime();
-
-    // Pull with 1 day lookback
-    let rawBreaks = attendance.filter(a => a.ts >= (start - 86400000) && a.ts <= end && (a.status === 'break_out' || a.status === 'break_in'));
-    if (c) rawBreaks = rawBreaks.filter(b => (b.company || '').trim() === c);
-
-    rawBreaks.sort((a, b) => a.ts - b.ts);
-    const grouped = {};
-    rawBreaks.forEach(r => {
-      if (!grouped[r.nid]) grouped[r.nid] = { name: r.name, company: r.company, sessions: [] };
-      if (r.status === 'break_out') {
-        grouped[r.nid].sessions.push({ out: r.ts, in: null });
-      } else if (r.status === 'break_in') {
-        const last = grouped[r.nid].sessions[grouped[r.nid].sessions.length - 1];
-        if (last && last.out && !last.in) last.in = r.ts;
-      }
-    });
-
-    const sorted = [];
-    for (const [nid, val] of Object.entries(grouped)) {
-      const validSessions = val.sessions.filter(s => {
-         const sOut = s.out || 0;
-         const sIn = s.in || end;
-         return sOut <= end && sIn >= start;
-      });
-      if (validSessions.length > 0) {
-         sorted.push({ nid, ...val, sessions: validSessions, count: validSessions.length });
-      }
-    }
-    sorted.sort((a, b) => b.count - a.count);
-
+    // Uses the EXACT same shared function as UI (including Supabase history fetch!)
+    const data = await computeBreakAnalysisData(m, c, false);
+    const sorted = data.sorted;
     if (sorted.length === 0) { alert('Tidak ada data untuk diekspor.'); return; }
 
-    const doc = new jsPDF();
+    const doc = new jsPDF('p', 'mm', 'a4');
 
-    // Header
-    doc.setFontSize(14);
-    doc.text("Laporan Detil Izin Keluar & Istirahat", 14, 15);
-    doc.setFontSize(10);
-    doc.text(`Periode: ${m} | Filter: ${c || 'Semua Perusahaan'}`, 14, 22);
-    doc.text(`Dicetak: ${new Date().toLocaleString()}`, 14, 27);
+    // PLN NPS Corporate Navy Header + Gold Stripe
+    doc.setFillColor(0, 58, 107);
+    doc.rect(0, 0, 210, 24, 'F');
+    doc.setFillColor(255, 209, 0);
+    doc.rect(0, 24, 210, 2, 'F');
 
-    // Table
-    const headers = [["Rank", "Nama", "Total", "Detail Waktu (Keluar - Masuk)"]];
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('LAPORAN ANALISIS IZIN KELUAR & ISTIRAHAT', 14, 11);
 
-    const fullData = [];
-    const hm = (ts) => ts ? new Date(ts).toLocaleString('id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '...';
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.8);
+    doc.setTextColor(210, 235, 252);
+    doc.text(`PT PLN Nusantara Power Services  |  Periode: ${m}  |  Filter: ${c || 'Semua Perusahaan'}`, 14, 17);
+    doc.text(`Total: ${sorted.length} Karyawan, ${data.totalSessions} Sesi (Rata-rata: ${data.completedSessions > 0 ? formatDuration(data.avgDurationMins) : '-'})  |  Dicetak: ${new Date().toLocaleString('id-ID')}`, 14, 21.5);
 
-    sorted.forEach((row, i) => {
+    const headers = [['Rank', 'NID', 'Nama & Perusahaan', 'Frekuensi', 'Detail Waktu (Keluar - Kembali)']];
+    const fmtDT = (ts) => {
+      if (!ts) return '...';
+      const d = new Date(ts);
+      return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+
+    const fullData = sorted.map((row, i) => {
       const detailStr = row.sessions.map(s => {
-        const strOut = hm(s.out);
-        const strIn = s.in ? hm(s.in) : '...';
-        
-        let durStr = '';
-        if (s.out && s.in) {
-          const mins = Math.round((s.in - s.out) / 60000);
-          durStr = ` (${formatDuration(mins)})`;
-        } else {
-          durStr = ` (Belum Kembali)`;
-        }
-        
+        const strOut = fmtDT(s.out);
+        const strIn = s.in ? fmtDT(s.in) : '...';
+        const durStr = (s.out && s.in)
+          ? ` (${formatDuration(Math.round((s.in - s.out) / 60000))})`
+          : ' (Belum Kembali)';
         return `${strOut} s/d ${strIn}${durStr}`;
       }).join('\n');
 
-      fullData.push([
+      return [
         i + 1,
-        row.name + `\n(${row.company || '-'})`,
-        row.count + 'x',
+        row.nid,
+        `${row.name}\n(${row.company || '-'})`,
+        `${row.count}x` + (row.totalMins > 0 ? `\n${formatDuration(row.totalMins)}` : ''),
         detailStr
-      ]);
+      ];
     });
 
     doc.autoTable({
       head: headers,
       body: fullData,
-      startY: 32,
-      theme: 'grid',
-      headStyles: { fillColor: [220, 53, 69] },
-      styles: { fontSize: 9 },
+      startY: 31,
+      theme: 'striped',
+      headStyles: { fillColor: [0, 58, 107], textColor: [255, 255, 255], fontSize: 8.5, fontStyle: 'bold' },
+      styles: { fontSize: 8, cellPadding: 2.2, textColor: [15, 41, 66] },
+      alternateRowStyles: { fillColor: [246, 250, 254] },
       columnStyles: {
-        0: { halign: 'center', cellWidth: 15 },
-        2: { halign: 'center', cellWidth: 15 },
-        3: { cellWidth: 80 }
+        0: { halign: 'center', cellWidth: 12 },
+        1: { cellWidth: 26 },
+        2: { cellWidth: 46 },
+        3: { halign: 'center', cellWidth: 20 },
+        4: { cellWidth: 78 }
       }
     });
 
@@ -3573,8 +4056,9 @@ function fs(btnSel, targetSel) {
 
   // ===== Attendance (laporan) =====
   function renderAttendance() {
+    const toLocalYMD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const to = new Date(), from = new Date(to.getTime() - 24 * 3600 * 1000);
-    $('#attFrom').value = from.toISOString().slice(0, 10); $('#attTo').value = to.toISOString().slice(0, 10);
+    $('#attFrom').value = toLocalYMD(from); $('#attTo').value = toLocalYMD(to);
 
     // POPULATE COMPANY FILTER
     const cSel = $('#attCompanyFilter');
@@ -4165,27 +4649,88 @@ function fs(btnSel, targetSel) {
 
   // ===== Latest info =====
   function renderLatest() {
-    const tb = $('#tableNews tbody'); if (!tb) return; tb.innerHTML = '';
-    const sorted = [...news].sort((a, b) => b.ts - a.ts);
-    sorted.forEach(n => {
+    const tb = $('#tableNews tbody'); if (!tb) return;
+    const allSorted = [...news].sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+
+    // Update PLN Corporate Header KPIs
+    const now = new Date();
+    const curY = now.getFullYear(), curM = now.getMonth();
+    const monthCount = allSorted.filter(n => {
+      const d = new Date(Number(n.ts) || 0);
+      return d.getFullYear() === curY && d.getMonth() === curM;
+    }).length;
+    const linkCount = allSorted.filter(n => n.link && String(n.link).trim() !== '').length;
+    const setKpi = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setKpi('newsKpiTotal', String(allSorted.length));
+    setKpi('newsKpiMonth', String(monthCount));
+    setKpi('newsKpiLinks', String(linkCount));
+
+    // Apply live search filter
+    const q = ($('#newsSearch')?.value || '').trim().toLowerCase();
+    const filtered = q
+      ? allSorted.filter(n =>
+          String(n.title || '').toLowerCase().includes(q) ||
+          String(n.body || '').toLowerCase().includes(q) ||
+          String(n.link || '').toLowerCase().includes(q)
+        )
+      : allSorted;
+
+    setKpi('newsCountPill', q ? `${filtered.length} / ${allSorted.length} Info` : `${allSorted.length} Info`);
+
+    tb.innerHTML = '';
+    if (filtered.length === 0) {
+      tb.innerHTML = `
+        <tr>
+          <td colspan="4" class="info-empty-cell">
+            <div class="info-empty-title">${q ? 'Tidak ada informasi yang cocok dengan pencarian' : 'Belum ada informasi terbaru'}</div>
+            <div class="info-empty-sub">${q ? 'Coba kata kunci lain atau kosongkan kolom pencarian.' : 'Klik tombol "+ Tambah Info" untuk mempublikasikan pengumuman baru.'}</div>
+          </td>
+        </tr>`;
+      return;
+    }
+
+    const sevenDaysMs = 7 * 24 * 3600 * 1000;
+    const nowMs = Date.now();
+
+    filtered.forEach(n => {
+      const tsNum = Number(n.ts) || 0;
+      const d = new Date(tsNum);
+      const dateLabel = isNaN(d.getTime()) ? '-' : d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+      const timeLabel = isNaN(d.getTime()) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())} WITA`;
+      const isNew = tsNum > 0 && (nowMs - tsNum) <= sevenDaysMs;
+      const bodyHtml = esc(n.body || '').replace(/\n/g, '<br>') || '<span class="info-muted-dash">—</span>';
+      const linkHtml = n.link && String(n.link).trim()
+        ? `<div class="info-link-wrap"><a class="info-link-pill" href="${esc(n.link)}" target="_blank" rel="noopener noreferrer">🔗 Buka Tautan ↗</a></div>`
+        : '';
+
       const tr = document.createElement('tr');
       tr.innerHTML = `
-        <td>${fmtTs(n.ts)}</td>
-        <td style="font-weight:600">${esc(n.title)}</td>
-        <td>${esc(n.body || '')}${n.link ? ` • <a href="${esc(n.link)}" target="_blank">Link</a>` : ''}</td>
         <td>
-          <div style="display:flex; justify-content:flex-end; align-items:center; gap:4px">
-            <button class="btn-icon-soft-blue" data-act="edit-news" data-ts="${n.ts}" title="Edit">
-              <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+          <div class="info-date-main">${dateLabel}</div>
+          <div class="info-time-sub">${timeLabel}</div>
+        </td>
+        <td>
+          <div class="info-title-text">${esc(n.title)}</div>
+          ${isNew ? '<span class="info-new-badge">BARU</span>' : ''}
+        </td>
+        <td>
+          <div class="info-body-text">${bodyHtml}</div>
+          ${linkHtml}
+        </td>
+        <td class="td-right">
+          <div class="info-row-actions">
+            <button type="button" class="info-act-btn act-edit" data-act="edit-news" data-ts="${n.ts}" title="Edit Info">
+              <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
             </button>
-            <button class="btn-icon-soft-red" data-act="del-news" data-ts="${n.ts}" title="Hapus">
-               <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            <button type="button" class="info-act-btn act-del" data-act="del-news" data-ts="${n.ts}" title="Hapus Info">
+              <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
             </button>
           </div>
         </td>`;
       tb.appendChild(tr);
     });
   }
+  $('#newsSearch')?.addEventListener('input', renderLatest);
   function openNews(data = null, id = null) {
     const d = $('#newsModal'); if (!d) return;
     newsEditingId = id; // Set global
@@ -4202,14 +4747,13 @@ function fs(btnSel, targetSel) {
   // $('#btnSaveNews')?.addEventListener('click', ... );
   $('#tableNews')?.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    // Fix: Ensure we parse the timestamp correctly
     const ts = Number(b.dataset.ts || '0');
     if (!ts) return;
 
-    const idx = news.findIndex(n => n.ts === ts);
+    const idx = news.findIndex(n => Number(n.ts) === ts);
     if (idx < 0) return;
 
-    if (b.dataset.act === 'edit-news') openNews(news[idx], ts);
+    if (b.dataset.act === 'edit-news') openNews(news[idx], news[idx].id || news[idx].ts);
     if (b.dataset.act === 'del-news') {
       if (confirm('Hapus info ini?')) {
         news.splice(idx, 1);
@@ -4332,9 +4876,21 @@ function fs(btnSel, targetSel) {
       if (btn) { btn.disabled = false; btn.textContent = 'Simpan Jadwal'; }
     }
   });
-  $('#btnSchedReset')?.addEventListener('click', () => {
+  $('#btnSchedReset')?.addEventListener('click', async () => {
     const id = $('#schedMonth').value; if (!id) return;
-    if (confirm('Kosongkan jadwal untuk bulan ini?')) { sched[id] = {}; save(LS_SCHED, sched); syncGlobals(); renderSchedTable(); toast('Bulan dikosongkan.'); renderCurrentShiftPanel(); }
+    if (confirm('Kosongkan jadwal untuk bulan ini?')) {
+      sched[id] = {}; save(LS_SCHED, sched); syncGlobals(); renderSchedTable(); renderCurrentShiftPanel();
+      if (sb && typeof pushSched === 'function') {
+        try {
+          await pushSched(id);
+          toast(`Jadwal bulan ${id} dikosongkan & disinkronkan ke server.`);
+        } catch (err) {
+          alert('Jadwal dikosongkan lokal, gagal sync ke server: ' + err.message);
+        }
+      } else {
+        toast('Bulan dikosongkan (Lokal).');
+      }
+    }
   });
   $('#btnSchedDownload')?.addEventListener('click', async () => {
     if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
@@ -4455,24 +5011,83 @@ function fs(btnSel, targetSel) {
     list.forEach(x => { if (!x.id) { x.id = makeId(); dirty = true; } });
     if (dirty) { saveEdu(list); }
 
-    const rows = list.sort((a, b) => b.ts - a.ts);
-    tbody.innerHTML = rows.map(r =>
-      `<tr data-id="${r.id}">
-        <td>${fmtTs(r.ts)}</td>
-        <td style="font-weight:600">${esc(r.title)}</td>
-        <td>${esc(r.body).replace(/\n/g, '<br>')}</td>
-        <td>${r.img ? `<img src="${r.img}" alt="img" class="edu-thumb" onclick="window.open(this.src,'_blank')" style="width:48px;height:48px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0">` : '—'}</td>
+    const rowsAll = list.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+
+    // Update PLN Corporate Header KPIs
+    const now = new Date();
+    const curY = now.getFullYear(), curM = now.getMonth();
+    const monthCount = rowsAll.filter(r => {
+      const d = new Date(Number(r.ts) || 0);
+      return d.getFullYear() === curY && d.getMonth() === curM;
+    }).length;
+    const imgCount = rowsAll.filter(r => r.img && String(r.img).trim() !== '').length;
+    const setKpi = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setKpi('eduKpiTotal', String(rowsAll.length));
+    setKpi('eduKpiMonth', String(monthCount));
+    setKpi('eduKpiImages', String(imgCount));
+
+    // Apply live search filter
+    const q = ($('#eduSearch')?.value || '').trim().toLowerCase();
+    const rows = q
+      ? rowsAll.filter(r =>
+          String(r.title || '').toLowerCase().includes(q) ||
+          String(r.body || '').toLowerCase().includes(q)
+        )
+      : rowsAll;
+
+    setKpi('eduCountPill', q ? `${rows.length} / ${rowsAll.length} Materi` : `${rowsAll.length} Materi`);
+
+    if (rows.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="5" class="info-empty-cell">
+            <div class="info-empty-title">${q ? 'Tidak ada materi edukasi yang cocok' : 'Belum ada materi edukasi'}</div>
+            <div class="info-empty-sub">${q ? 'Coba kata kunci lain atau kosongkan kolom pencarian.' : 'Klik tombol "+ Tambah Edukasi" untuk menambahkan materi keselamatan & panduan.'}</div>
+          </td>
+        </tr>`;
+      return;
+    }
+
+    const sevenDaysMs = 7 * 24 * 3600 * 1000;
+    const nowMs = Date.now();
+
+    tbody.innerHTML = rows.map(r => {
+      const tsNum = Number(r.ts) || 0;
+      const d = new Date(tsNum);
+      const dateLabel = isNaN(d.getTime()) ? '-' : d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+      const timeLabel = isNaN(d.getTime()) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())} WITA`;
+      const isNew = tsNum > 0 && (nowMs - tsNum) <= sevenDaysMs;
+      const imgCell = r.img
+        ? `<img src="${r.img}" alt="${esc(r.title)}" class="edu-corp-thumb" onclick="window.open(this.src,'_blank')" title="Klik untuk melihat gambar penuh">`
+        : `<span class="edu-no-img">Tanpa<br>Gambar</span>`;
+
+      return `<tr data-id="${r.id}">
         <td>
-          <div style="display:flex; gap:6px; align-items:center;">
-             <button class="btn small ghost btn-edu-edit" style="padding:4px 10px; font-size:0.85rem">Edit</button>
-             <button class="btn small danger btn-edu-del" style="padding:4px 10px; font-size:0.85rem">Hapus</button>
+          <div class="info-date-main">${dateLabel}</div>
+          <div class="info-time-sub">${timeLabel}</div>
+        </td>
+        <td>
+          <div class="info-title-text">${esc(r.title)}</div>
+          ${isNew ? '<span class="info-new-badge">BARU</span>' : ''}
+        </td>
+        <td>
+          <div class="info-body-text">${esc(r.body || '').replace(/\n/g, '<br>') || '<span class="info-muted-dash">—</span>'}</div>
+        </td>
+        <td class="td-center">${imgCell}</td>
+        <td class="td-right">
+          <div class="info-row-actions">
+            <button type="button" class="info-act-btn act-edit btn-edu-edit" title="Edit Materi">
+              <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+            </button>
+            <button type="button" class="info-act-btn act-del btn-edu-del" title="Hapus Materi">
+              <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            </button>
           </div>
         </td>
-      </tr>`
-    ).join('');
-
-    // Listeners dipindah ke event delegation (lihat bawah)
+      </tr>`;
+    }).join('');
   }
+  $('#eduSearch')?.addEventListener('input', renderEduTable);
 
   // === Event Delegation for Education Table ===
   $('#tableEdu')?.addEventListener('click', e => {
@@ -4667,18 +5282,22 @@ function fs(btnSel, targetSel) {
     const body = $('#nBody').value.trim();
     if (!title) return toast('Judul wajib diisi.');
 
+    const existingIdx = newsEditingId
+      ? news.findIndex(x => (x.id && String(x.id) === String(newsEditingId)) || Number(x.ts) === Number(newsEditingId))
+      : -1;
+    const existingItem = existingIdx >= 0 ? news[existingIdx] : null;
+
     const item = {
-      id: newsEditingId || Date.now().toString(36),
-      ts: newsEditingId ? (news.find(x => x.id === newsEditingId)?.ts || Date.now()) : Date.now(),
+      id: existingItem?.id || (newsEditingId ? String(newsEditingId) : Date.now().toString(36)),
+      ts: existingItem?.ts || Date.now(),
       title,
       body,
       link: $('#nLink').value.trim(),
       pending_sync: true // Flag for sync
     };
 
-    if (newsEditingId) {
-      const i = news.findIndex(x => x.id === newsEditingId);
-      if (i >= 0) news[i] = item;
+    if (existingIdx >= 0) {
+      news[existingIdx] = item;
     } else {
       news.unshift(item);
     }
@@ -5249,365 +5868,592 @@ function fs(btnSel, targetSel) {
 
 
   /* =========================================
-     OVERTIME REPORT LOGIC
+     OVERTIME REPORT LOGIC (ACCURATE & PLN NPS UI)
      ========================================= */
-  // FIX: Was using 'DOMContentLoaded' but app.js loads AFTER that event fires.
-  // Using a self-invoking function that runs immediately instead.
   (function initOvertimeReport() {
     const btnGen = document.getElementById('btnGenOtReport');
     const btnPdf = document.getElementById('btnExportOtPdf');
-
-    // Set default date range (First day of month to Now)
-    const today = new Date();
-    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-    const pad = n => String(n).padStart(2, '0');
-
-    if (document.getElementById('otRepStart')) {
-      document.getElementById('otRepStart').value = `${firstDay.getFullYear()}-${pad(firstDay.getMonth() + 1)}-${pad(firstDay.getDate())}`;
-      document.getElementById('otRepEnd').value = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-    }
-
-    // Populate Company Filter (Robust: On Focus & Initial)
+    const btnExcel = document.getElementById('btnExportOtExcel');
     const elComp = document.getElementById('otRepCompany');
-
-    function populateCompDropdown() {
-      if (!elComp || !window.employees) return;
-      if (elComp.options.length > 1) return; // Already populated
-
-      const comps = [...new Set(window.employees.map(e => (e.company || '').trim()).filter(Boolean))].sort();
-      comps.forEach(c => {
-        const opt = document.createElement('option');
-        opt.value = c;
-        opt.textContent = c;
-        elComp.appendChild(opt);
-      });
-    }
-
-    // Try populate immediately if possible
-    populateCompDropdown();
-
-    // Also bind to focus/click in case data came late
-    if (elComp) {
-      elComp.addEventListener('focus', populateCompDropdown);
-      elComp.addEventListener('mousedown', populateCompDropdown);
-    }
-
-    // --- NEW: Populate Name Filter (Daytime Only + Sync with Company) ---
     const elName = document.getElementById('otRepName');
 
+    const pad = n => String(n).padStart(2, '0');
+    const formatDateISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const formatDateID = (isoStr) => {
+      const p = String(isoStr || '').split('-').map(Number);
+      if (p.length !== 3) return isoStr;
+      const d = new Date(p[0], p[1] - 1, p[2]);
+      return d.toLocaleDateString('id-ID', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+    };
+    const formatTimeHM = (ts) => {
+      if (!ts) return '—';
+      const d = new Date(ts);
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    const formatDuration = (totalMins) => {
+      const mTotal = Math.max(0, Math.floor(totalMins || 0));
+      const h = Math.floor(mTotal / 60);
+      const m = mTotal % 60;
+      return `${h}j ${m}m`;
+    };
+    const formatDecimalHours = (totalMins) => {
+      return (Math.round(((totalMins || 0) / 60) * 10) / 10).toFixed(1).replace('.', ',');
+    };
+    const isDaytimeGroup = (shiftStr) => {
+      let g = String(shiftStr || '').trim().toUpperCase();
+      g = g.replace(/^GROUP\s+/, '').replace(/^GRUP\s+/, '').trim();
+      return g === 'DAYTIME' || g === 'DAY';
+    };
+
+    // Set default date range (First day of current month to Today)
+    const today = new Date();
+    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+    const elStartInput = document.getElementById('otRepStart');
+    const elEndInput = document.getElementById('otRepEnd');
+    if (elStartInput && !elStartInput.value) elStartInput.value = formatDateISO(firstDay);
+    if (elEndInput && !elEndInput.value) elEndInput.value = formatDateISO(today);
+
+    // Populate Company Filter (only companies that have Daytime employees, or all if none)
+    function populateCompDropdown() {
+      if (!elComp || !window.employees) return;
+      const currentVal = elComp.value;
+      const daytimeEmps = window.employees.filter(e => isDaytimeGroup(e.shift));
+      const source = daytimeEmps.length > 0 ? daytimeEmps : window.employees;
+      const comps = [...new Set(source.map(e => (e.company || '').trim()).filter(Boolean))].sort();
+
+      elComp.innerHTML = '<option value="">Semua Perusahaan</option>' +
+        comps.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+
+      if (currentVal && comps.includes(currentVal)) elComp.value = currentVal;
+    }
+
+    // Populate Name Filter (strictly by NID to avoid duplicate-name collisions!)
     function populateNameDropdown() {
       if (!elName || !window.employees) return;
-
-      // Save current selection to restore if possible
       const currentVal = elName.value;
-
-      // Clear existing options (keep default)
-      elName.innerHTML = '<option value="">Semua Karyawan</option>';
-
-      // Get selected company
       const selComp = elComp ? elComp.value : '';
 
-      // Filter: All Users (Company match if selected, and ONLY DAYTIME)
       const users = window.employees.filter(e => {
         if (selComp && (e.company || '').trim() !== selComp) return false;
-
-        // Strictly Daytime Only
-        let empGroup = (e.shift || '').toUpperCase();
-        if (empGroup.startsWith('GROUP ')) empGroup = empGroup.replace('GROUP ', '');
-        if (empGroup.startsWith('GRUP ')) empGroup = empGroup.replace('GRUP ', '');
-        if (empGroup !== 'DAYTIME') return false;
-
-        return true;
+        return isDaytimeGroup(e.shift);
       }).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
-      users.forEach(e => {
-        const opt = document.createElement('option');
-        opt.value = e.name;
-        opt.textContent = `${e.name} (${e.nid})`;
-        elName.appendChild(opt);
-      });
+      elName.innerHTML = '<option value="">Semua Karyawan</option>' +
+        users.map(e => `<option value="${esc(e.nid)}">${esc(e.name)} (${esc(e.nid)})</option>`).join('');
 
-      // Restore selection if it still exists in the new list
-      // Otherwise, it naturally falls back to "" (Semua)
-      if (currentVal && Array.from(elName.options).some(o => o.value === currentVal)) {
+      if (currentVal && users.some(e => e.nid === currentVal)) {
         elName.value = currentVal;
       }
     }
 
-    // Initial Populate
+    populateCompDropdown();
     populateNameDropdown();
 
-    if (elName) {
-      elName.addEventListener('focus', populateNameDropdown);
-      // elName.addEventListener('mousedown', populateNameDropdown); // Remove mousedown to avoid flicker
-    }
+    // Keep dropdowns fresh when cloud data arrives
+    window.addEventListener('data:synced', () => {
+      populateCompDropdown();
+      populateNameDropdown();
+      const sec = document.getElementById('route-overtime-report');
+      if (sec && !sec.classList.contains('hidden')) {
+        renderReport(true);
+      }
+    });
 
-    // SYNC: When Company changes, update Name list
     if (elComp) {
+      elComp.addEventListener('focus', populateCompDropdown);
       elComp.addEventListener('change', () => {
         populateNameDropdown();
-        // Reset name selection to 'All' when company changes (UX best practice)
-        elName.value = '';
+        if (elName) elName.value = '';
+        renderReport(true);
       });
     }
+    if (elName) {
+      elName.addEventListener('focus', populateNameDropdown);
+      elName.addEventListener('change', () => renderReport(true));
+    }
 
+    // Fetch missing monthly schedules from Supabase for months within selected period
+    async function ensureScheduleMonths(startDateStr, endDateStr) {
+      if (!window.sb || !startDateStr || !endDateStr) return;
+      const [sy, sm] = startDateStr.split('-').map(Number);
+      const [ey, em] = endDateStr.split('-').map(Number);
+      if (!sy || !sm || !ey || !em) return;
+
+      const months = [];
+      let y = sy, m = sm;
+      let guard = 0;
+      while ((y < ey || (y === ey && m <= em)) && guard < 24) {
+        const key = `${y}-${pad(m)}`;
+        if (!window.sched || !window.sched[key]) months.push(key);
+        m++;
+        if (m > 12) { m = 1; y++; }
+        guard++;
+      }
+      if (months.length === 0) return;
+
+      try {
+        const { data: rows } = await window.sb.from('shift_monthly').select('month, data').in('month', months);
+        if (rows && rows.length > 0) {
+          window.sched = window.sched || {};
+          rows.forEach(r => { if (r.month && r.data) window.sched[r.month] = r.data; });
+          save(LS_SCHED, window.sched);
+        }
+      } catch (e) {
+        console.warn('Gagal mengambil jadwal bulanan untuk periode overtime:', e);
+      }
+    }
 
     function getOtReportData() {
-      const elStart = document.getElementById('otRepStart').value;
-      const elEnd = document.getElementById('otRepEnd').value;
-      let dStart = new Date(0);
-      let dEnd = new Date(0);
+      const elStart = document.getElementById('otRepStart')?.value || '';
+      const elEnd = document.getElementById('otRepEnd')?.value || '';
+      if (!elStart || !elEnd) return [];
 
-      // Robust local timezone parsing
-      if (elStart) {
-        const parts1 = elStart.split('-');
-        dStart = new Date(parts1[0], parts1[1] - 1, parts1[2], 0, 0, 0);
-      }
-      if (elEnd) {
-        const parts2 = elEnd.split('-');
-        dEnd = new Date(parts2[0], parts2[1] - 1, parts2[2], 23, 59, 59);
-      }
+      const [sy, sm, sd] = elStart.split('-').map(Number);
+      const [ey, em, ed] = elEnd.split('-').map(Number);
+      const startMs = new Date(sy, sm - 1, sd, 0, 0, 0, 0).getTime();
+      const endMs = new Date(ey, em - 1, ed, 23, 59, 59, 999).getTime();
+      // Include 6 hours after endMs to catch cross-midnight checkouts (00:00 - 06:00 next day)
+      const fetchEndMs = endMs + (6 * 3600 * 1000);
+
       const fComp = document.getElementById('otRepCompany')?.value || '';
-      const fName = document.getElementById('otRepName')?.value || '';
+      const fNid = document.getElementById('otRepName')?.value || '';
 
-      // Cache employees
-      const empMap = new Map((window.employees || []).map(e => [e.nid, e]));
+      // O(1) employee map by NID
+      const empMap = new Map();
+      (window.employees || []).forEach(e => {
+        if (e.nid) empMap.set(String(e.nid).trim(), e);
+      });
 
-      // Group attendance by Date + NID
-      // structure: { "YYYY-MM-DD|NID": { datang: ts, pulang: ts, nid: ... } }
-      const records = {};
-
+      // Collect all datang/pulang logs per NID sorted chronologically
+      const logsByNid = new Map();
       (window.attendance || []).forEach(a => {
-        const d = new Date(a.ts);
-        if (d < dStart || d > dEnd) return;
-
-        const dateStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-        const key = `${dateStr}|${a.nid}`;
-
-        if (!records[key]) records[key] = { date: dateStr, nid: a.nid, datang: null, pulang: null };
-
-        if (a.status === 'datang') {
-          // Take earliest datang
-          if (!records[key].datang || a.ts < records[key].datang) records[key].datang = a.ts;
-        } else if (a.status === 'pulang') {
-          // Take latest pulang
-          if (!records[key].pulang || a.ts > records[key].pulang) records[key].pulang = a.ts;
-        }
+        const ts = Number(a.ts);
+        if (isNaN(ts) || ts < startMs || ts > fetchEndMs) return;
+        if (a.status !== 'datang' && a.status !== 'pulang') return;
+        const nidKey = String(a.nid || '').trim();
+        if (!nidKey) return;
+        if (!logsByNid.has(nidKey)) logsByNid.set(nidKey, []);
+        logsByNid.get(nidKey).push({ ts, status: a.status });
       });
 
       const results = [];
+      const dayShiftCfg = (window.shifts && window.shifts.DAYTIME) ? window.shifts.DAYTIME : { start: '07:30', end: '16:00' };
 
-      Object.values(records).forEach(rec => {
-        // FIX: Allow partial records. We check for valid Out time later (Smart Logic)
-        // if (!rec.pulang) return;
-
-        const e = empMap.get(rec.nid);
+      logsByNid.forEach((logs, nidKey) => {
+        const e = empMap.get(nidKey);
         if (!e) return;
 
-        // Filter Company
+        // Filter strictly Daytime employees
+        if (!isDaytimeGroup(e.shift)) return;
+
+        // Filter Company & Employee (by exact NID, fallback name for legacy test compatibility)
         if (fComp && (e.company || '').trim() !== fComp) return;
+        if (fNid && e.nid !== fNid && e.name !== fNid) return;
 
-        // Filter Name (New)
-        if (fName && e.name !== fName) return;
+        logs.sort((a, b) => a.ts - b.ts);
 
-        // --- FILTER HANYA DAYTIME (Sesuai Aturan: Grup A,B,C,D tidak dihitung lembur) ---
-        let empGroup = (e.shift || '').toUpperCase();
-        if (empGroup.startsWith('GROUP ')) empGroup = empGroup.replace('GROUP ', '');
-        if (empGroup.startsWith('GRUP ')) empGroup = empGroup.replace('GRUP ', '');
-        if (empGroup !== 'DAYTIME') return;
+        // Group scans by local calendar date YYYY-MM-DD
+        const byDate = new Map();
+        logs.forEach(l => {
+          const d = new Date(l.ts);
+          const dateStr = formatDateISO(d);
+          if (!byDate.has(dateStr)) byDate.set(dateStr, { datang: [], pulang: [] });
+          byDate.get(dateStr)[l.status].push(l.ts);
+        });
 
-        // --- DYNAMIC SHIFT FILTER ---
-        // Use noon to avoid timezone issues when resolving shift for the day
-        const tDate = new Date(rec.date + 'T12:00:00');
-        let effCode = window.effectiveShiftFor ? window.effectiveShiftFor(e, tDate) : null;
+        // Track cross-midnight pulang timestamps consumed by previous day
+        const consumedPulang = new Set();
+        const sortedDates = Array.from(byDate.keys()).sort();
 
-        // Handle Fallback
-        if (!effCode || effCode === 'OFF') {
-          if (e.shift && e.shift !== 'OFF') {
-            effCode = e.shift.toUpperCase(); // Ensure it maps to the shift keys properly (P, S, M, DAYTIME)
-            if (effCode.startsWith('GROUP ')) effCode = effCode.replace('GROUP ', ''); // Quick group normalizer
+        sortedDates.forEach(dateStr => {
+          // Only evaluate dates strictly within [elStart, elEnd]
+          if (dateStr < elStart || dateStr > elEnd) return;
+
+          const dayBucket = byDate.get(dateStr);
+          const datangList = dayBucket.datang;
+          const pulangList = dayBucket.pulang.filter(ts => !consumedPulang.has(ts));
+
+          const firstDatang = datangList.length > 0 ? datangList[0] : null;
+          // Prefer pulang occurring after firstDatang (when firstDatang exists)
+          const validPulangList = firstDatang ? pulangList.filter(ts => ts > firstDatang) : pulangList;
+          let actualOutTs = validPulangList.length > 0 ? validPulangList[validPulangList.length - 1] : null;
+          let isCrossMidnight = false;
+          let isSingleScan = false;
+
+          // Resolve effective shift for this date
+          const [ry, rm, rd] = dateStr.split('-').map(Number);
+          const noonDate = new Date(ry, rm - 1, rd, 12, 0, 0);
+          let effCode = window.effectiveShiftFor ? window.effectiveShiftFor(e, noonDate) : 'DAYTIME';
+          const isScheduledOff = effCode === 'OFF';
+          if (!effCode || effCode === 'OFF' || !window.shifts?.[effCode]) {
+            effCode = 'DAYTIME';
           }
-        }
 
-        if (!effCode || effCode === 'OFF') return; // Cannot calc without a valid work shift
-        // ---------------------------------------------
+          const s = (window.shifts && window.shifts[effCode]) ? window.shifts[effCode] : dayShiftCfg;
+          if (!s || !s.end) return;
 
-        // Calculate Overtime
-        const s = (window.shifts && window.shifts[effCode]) ? window.shifts[effCode] : null;
-        if (!s || !s.end) return;
+          const [sh, sm] = String(s.start || '07:30').split(':').map(Number);
+          const [ehRaw, emRaw] = String(s.end).split(':').map(Number);
+          const eh = isNaN(ehRaw) ? 16 : ehRaw;
+          const em = isNaN(emRaw) ? 0 : emRaw;
 
-        const [eh, em] = s.end.split(':').map(Number);
-        const [sh, sm] = s.start ? s.start.split(':').map(Number) : [8, 0]; // Usually start exists
-
-        // Calculate the base Date of the Shift End
-        let schedEnd = new Date(`${rec.date}T${s.end.substring(0, 5)}:00`);
-
-        // IF shift is overnight (e.g. Malam 24:00 - 07:00 or 23:00 to 07:00), the End Date is mathematically on the NEXT day.
-        if (eh < sh && schedEnd.getHours() === eh) {
-          schedEnd.setDate(schedEnd.getDate() + 1);
-        } else if (eh === 0 || s.end === "24:00" || s.end === "00:00") {
-          // Handle midnight special case
-          schedEnd = new Date(`${rec.date}T00:00:00`);
-          schedEnd.setDate(schedEnd.getDate() + 1);
-        }
-
-        // Handle next-day ending shifts (e.g. Malam ends at 07:00 next day if they started before mid-night)
-        // For simplicity, if actualOutTs is 12+ hours later from shift start day, we add 1 day
-        // But our system groups records on the day they occur.
-        // Let's rely on standard calculation:
-        let actualOutTs = rec.pulang;
-        let noteSuffix = '';
-
-        // PHASE 1.5: Smart Detection (Lupa Scan Pagi)
-        // If no Pulang, check if Datang is actually a late Pulang (after Shift End)
-        if (!actualOutTs && rec.datang && rec.datang > schedEnd.getTime()) {
-          actualOutTs = rec.datang;
-          noteSuffix = ' (Hanya 1x Scan)';
-        }
-
-        if (!actualOutTs) return;
-
-        if (actualOutTs > schedEnd.getTime()) {
-          const diffMs = actualOutTs - schedEnd.getTime();
-          // Threshold check (e.g. 1 min / 60000 ms)
-          if (diffMs > 60000) {
-
-            // Limit overtime to max 12 hours (43200000 ms) to prevent crazy bugs if missed scan
-            if (diffMs > 43200000) return;
-
-            const hours = Math.floor(diffMs / 3600000);
-            const mins = Math.floor((diffMs % 3600000) / 60000);
-
-            results.push({
-              date: rec.date,
-              nid: rec.nid,
-              name: e.name,
-              shiftCode: effCode,
-              shiftEnd: s.end.substring(0, 5),
-              actualOut: new Date(actualOutTs).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-              durationMs: diffMs,
-              desc: `${hours}h ${mins}m${noteSuffix}`
-            });
+          let schedEnd = new Date(ry, rm - 1, rd, eh === 24 ? 0 : eh, em, 0, 0);
+          if (eh === 24 || (eh === 0 && em === 0) || eh < sh) {
+            schedEnd.setDate(schedEnd.getDate() + 1);
           }
-        }
+          const schedEndMs = schedEnd.getTime();
+
+          // Cross-midnight Daytime overtime detection:
+          // If employee scanned datang on dateStr, has NO pulang on dateStr,
+          // check next day's early-morning pulang (00:00 - 06:00) before next day's datang.
+          if (!actualOutTs && firstDatang) {
+            const nextDayDate = new Date(ry, rm - 1, rd + 1);
+            const nextDateStr = formatDateISO(nextDayDate);
+            const nextBucket = byDate.get(nextDateStr);
+            if (nextBucket && nextBucket.pulang.length > 0) {
+              const nextFirstDatang = nextBucket.datang.length > 0 ? nextBucket.datang[0] : Infinity;
+              const cutoff6am = new Date(ry, rm - 1, rd + 1, 6, 0, 0, 0).getTime();
+              const earlyPulang = nextBucket.pulang.find(ts => !consumedPulang.has(ts) && ts <= cutoff6am && ts < nextFirstDatang);
+              if (earlyPulang && earlyPulang > schedEndMs) {
+                actualOutTs = earlyPulang;
+                consumedPulang.add(earlyPulang);
+                isCrossMidnight = true;
+              }
+            }
+          }
+
+          // Smart Detection (Lupa Scan Pagi): only 1x scan 'datang' occurring AFTER shift end
+          if (!actualOutTs && firstDatang && firstDatang > schedEndMs) {
+            actualOutTs = firstDatang;
+            isSingleScan = true;
+          }
+
+          if (!actualOutTs || actualOutTs <= schedEndMs) return;
+
+          const diffMs = actualOutTs - schedEndMs;
+          const durationMins = Math.floor(diffMs / 60000);
+          // Threshold: min 1 minute, max 12 hours (720 mins) sanity cap
+          if (durationMins < 1 || durationMins > 720) return;
+
+          let noteLabel = 'Lembur Harian';
+          let noteType = 'normal';
+          if (isCrossMidnight) {
+            noteLabel = 'Lintas Hari (+1)';
+            noteType = 'overnight';
+          } else if (isSingleScan) {
+            noteLabel = '1x Scan (Lupa Masuk)';
+            noteType = 'single';
+          } else if (isScheduledOff) {
+            noteLabel = 'Jadwal Libur';
+            noteType = 'holiday';
+          }
+
+          const endDisp = `${pad(eh === 24 ? 0 : eh)}:${pad(em)}`;
+          results.push({
+            date: dateStr,
+            dateDisplay: formatDateID(dateStr),
+            nid: e.nid,
+            name: e.name,
+            title: e.title || '-',
+            company: (e.company || 'Lainnya').trim(),
+            shiftCode: effCode,
+            shiftEnd: endDisp,
+            actualIn: isSingleScan ? '—' : formatTimeHM(firstDatang),
+            actualOut: formatTimeHM(actualOutTs) + (isCrossMidnight ? ' (+1)' : ''),
+            durationMins: durationMins,
+            durationMs: durationMins * 60000, // Synced to exact minutes so totals always match row sum
+            desc: formatDuration(durationMins),
+            decimalHours: formatDecimalHours(durationMins),
+            noteLabel: noteLabel,
+            noteType: noteType
+          });
+        });
       });
 
-      // Sort by Date Desc, then Duration Desc
+      // Sort by Date Desc, then Duration Desc, then Name Asc
       results.sort((a, b) => {
         if (a.date !== b.date) return b.date.localeCompare(a.date);
-        return b.durationMs - a.durationMs;
+        if (b.durationMins !== a.durationMins) return b.durationMins - a.durationMins;
+        return a.name.localeCompare(b.name);
       });
 
       return results;
     }
 
-    async function renderReport() {
+    async function renderReport(skipFetch = false) {
       const btn = document.getElementById('btnGenOtReport');
-      const originalText = btn ? btn.innerHTML : 'Tampilkan Laporan';
+      const originalText = btn ? btn.innerHTML : '🔍 Tampilkan Laporan';
 
-      // Show Loading
-      if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '⏳ Memuat...';
+      populateCompDropdown();
+      populateNameDropdown();
+
+      // Update shift end reference badge in rule hint
+      const shiftEndInfo = document.getElementById('otShiftEndInfo');
+      if (shiftEndInfo && window.shifts?.DAYTIME?.end) {
+        shiftEndInfo.textContent = String(window.shifts.DAYTIME.end).substring(0, 5);
       }
+
+      const startDateStr = document.getElementById('otRepStart')?.value || '';
+      const endDateStr = document.getElementById('otRepEnd')?.value || '';
+
+      if (startDateStr && endDateStr && startDateStr > endDateStr) {
+        if (window.toast) toast('Tanggal mulai tidak boleh melebihi tanggal akhir.');
+        return;
+      }
+
+      const periodLbl = document.getElementById('otPeriodLabel');
+      if (periodLbl && startDateStr && endDateStr) {
+        periodLbl.textContent = `Periode: ${formatDateID(startDateStr)} s.d. ${formatDateID(endDateStr)}`;
+      }
+
       const tbody = document.querySelector('#tableOtReport tbody');
-      if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px;">Memproses data...</td></tr>';
 
-      // Fetch history first
-      try {
-        if (typeof ensureHistory === 'function') {
-          const startDateStr = document.getElementById('otRepStart')?.value || '';
-          const endDateStr = document.getElementById('otRepEnd')?.value || '';
-          if (startDateStr && endDateStr) {
-            const startParts = startDateStr.split('-');
-            const endParts = endDateStr.split('-');
-            const startMs = new Date(startParts[0], startParts[1] - 1, startParts[2], 0, 0, 0).getTime();
-            const endMs = new Date(endParts[0], endParts[1] - 1, endParts[2], 23, 59, 59).getTime();
-
-            await ensureHistory(startMs, endMs);
-          }
+      if (!skipFetch) {
+        if (btn) {
+          btn.disabled = true;
+          btn.innerHTML = '⏳ Memuat...';
         }
-      } catch (e) {
-        console.warn("Gagal mengambil histori overtime:", e);
+        if (tbody) {
+          tbody.innerHTML = '<tr><td colspan="8" class="ot-empty-cell">⏳ Mengambil & menghitung data lembur dari server...</td></tr>';
+        }
+
+        try {
+          if (startDateStr && endDateStr) {
+            const [sy, sm, sd] = startDateStr.split('-').map(Number);
+            const [ey, em, ed] = endDateStr.split('-').map(Number);
+            const startMs = new Date(sy, sm - 1, sd, 0, 0, 0, 0).getTime();
+            // +6h buffer to capture cross-midnight checkouts on endDate
+            const endMs = new Date(ey, em - 1, ed, 23, 59, 59, 999).getTime() + (6 * 3600 * 1000);
+
+            await Promise.all([
+              typeof window.ensureHistory === 'function' ? window.ensureHistory(startMs, endMs) : Promise.resolve(),
+              ensureScheduleMonths(startDateStr, endDateStr)
+            ]);
+          }
+        } catch (e) {
+          console.warn('Gagal mengambil histori overtime:', e);
+        }
       }
 
-      // Delay to allow UI render
-      setTimeout(() => {
-        try {
-          const list = getOtReportData();
-          if (!tbody) return;
+      try {
+        const list = getOtReportData();
+        if (!tbody) return;
 
-          tbody.innerHTML = '';
+        // Build per-employee accumulation map (exact sum of durationMins)
+        const empSummaryMap = new Map();
+        let totalMins = 0;
 
-          let totalEmp = new Set();
-          let totalMs = 0;
-
-          list.forEach(r => {
-            totalEmp.add(r.nid);
-            totalMs += r.durationMs;
-
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td>${r.date}</td>
-                <td><b style="color:var(--primary-700)">${r.name}</b><br><small class="muted">${r.nid}</small></td>
-                <td><span class="badgess">${r.shiftCode}</span> (${r.shiftEnd})</td>
-                <td>${r.actualOut}</td>
-                <td><span class="badgess green">${r.desc}</span></td>
-                <td>Lembur Harian</td>
-            `;
-            tbody.appendChild(tr);
-          });
-
-          // Summary
-          document.getElementById('otRepTotalEmp').textContent = totalEmp.size + ' Org';
-          const h = Math.floor(totalMs / 3600000);
-          const m = Math.floor((totalMs % 3600000) / 60000);
-          document.getElementById('otRepTotalHours').textContent = `${h}h ${m}m`;
-
-          if (list.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px;">Tidak ada data lembur pada periode ini.</td></tr>';
+        list.forEach(r => {
+          totalMins += r.durationMins;
+          if (!empSummaryMap.has(r.nid)) {
+            empSummaryMap.set(r.nid, { nid: r.nid, name: r.name, company: r.company, count: 0, totalMins: 0 });
           }
-        } catch (error) {
-          console.error(error);
-          if (tbody) tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:red;">Gagal memuat: ${error.message}</td></tr>`;
-        } finally {
-          // Restore Button
-          if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = originalText;
+          const sItem = empSummaryMap.get(r.nid);
+          sItem.count += 1;
+          sItem.totalMins += r.durationMins;
+        });
+
+        // Update KPI Header Counters (guaranteed exact match with table sum!)
+        const elTotEmp = document.getElementById('otRepTotalEmp');
+        const elTotEv = document.getElementById('otRepTotalEvents');
+        const elTotHrs = document.getElementById('otRepTotalHours');
+        const elRowBadge = document.getElementById('otRowCountBadge');
+        if (elTotEmp) elTotEmp.textContent = `${empSummaryMap.size} Org`;
+        if (elTotEv) elTotEv.textContent = `${list.length} Kali`;
+        if (elTotHrs) elTotHrs.textContent = `${formatDuration(totalMins)} (${formatDecimalHours(totalMins)} Jam)`;
+        if (elRowBadge) elRowBadge.textContent = `${list.length} Data`;
+
+        // Render Per-Employee Accumulation Summary Cards
+        const summaryCard = document.getElementById('otSummaryCard');
+        const summaryGrid = document.getElementById('otSummaryGrid');
+        const summaryBadge = document.getElementById('otSummaryBadge');
+        if (summaryCard && summaryGrid) {
+          const sortedEmp = Array.from(empSummaryMap.values()).sort((a, b) => b.totalMins - a.totalMins);
+          if (sortedEmp.length > 0) {
+            summaryCard.classList.remove('hidden');
+            if (summaryBadge) summaryBadge.textContent = `${sortedEmp.length} Karyawan`;
+            const activeNid = elName ? elName.value : '';
+            summaryGrid.innerHTML = sortedEmp.map(s => `
+              <button type="button" class="ot-emp-chip ${activeNid === s.nid ? 'active' : ''}" data-ot-nid="${esc(s.nid)}" title="Klik untuk filter ${esc(s.name)}">
+                <div class="ot-chip-left">
+                  <div class="ot-chip-name">${esc(s.name)}</div>
+                  <div class="ot-chip-sub">${esc(s.company)} • ${s.count}x lembur</div>
+                </div>
+                <div class="ot-chip-right">
+                  <div class="ot-chip-dur">${formatDuration(s.totalMins)}</div>
+                  <div class="ot-chip-dec">${formatDecimalHours(s.totalMins)} Jam</div>
+                </div>
+              </button>
+            `).join('');
+          } else {
+            summaryCard.classList.add('hidden');
+            summaryGrid.innerHTML = '';
           }
         }
-      }, 100);
+
+        // Render Detailed Table Rows
+        if (list.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="ot-empty-cell">Tidak ada data lembur pada periode & filter ini.</td></tr>';
+        } else {
+          tbody.innerHTML = list.map(r => {
+            const durCls = r.durationMins >= 180 ? 'ot-dur-high' : (r.durationMins >= 60 ? 'ot-dur-med' : 'ot-dur-low');
+            return `
+              <tr>
+                <td data-label="Tanggal"><span class="ot-date-val">${esc(r.dateDisplay)}</span></td>
+                <td data-label="Nama">
+                  <div class="ot-name-strong">${esc(r.name)}</div>
+                  <div class="ot-nid-sub">${esc(r.nid)}</div>
+                </td>
+                <td data-label="Perusahaan"><span class="ot-comp-val">${esc(r.company)}</span></td>
+                <td data-label="Shift">
+                  <span class="ot-shift-pill">${esc(r.shiftCode)}</span>
+                  <span class="ot-shift-end">s/d ${esc(r.shiftEnd)}</span>
+                </td>
+                <td data-label="Jam Masuk"><span class="ot-mono">${esc(r.actualIn)}</span></td>
+                <td data-label="Jam Pulang"><span class="ot-mono ot-out-strong">${esc(r.actualOut)}</span></td>
+                <td data-label="Durasi">
+                  <span class="ot-dur-pill ${durCls}">${esc(r.desc)}</span>
+                  <span class="ot-dec-sub">${esc(r.decimalHours)} jam</span>
+                </td>
+                <td data-label="Keterangan"><span class="ot-note-pill ot-note-${r.noteType}">${esc(r.noteLabel)}</span></td>
+              </tr>
+            `;
+          }).join('');
+        }
+      } catch (error) {
+        console.error(error);
+        if (tbody) tbody.innerHTML = `<tr><td colspan="8" class="ot-empty-cell" style="color:#dc2626;">Gagal memuat: ${esc(error.message)}</td></tr>`;
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = originalText;
+        }
+      }
+    }
+
+    // Click handler on Summary Employee Chips (toggle quick filter by exact NID)
+    document.getElementById('otSummaryGrid')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('.ot-emp-chip');
+      if (!chip || !elName) return;
+      const nid = chip.dataset.otNid || '';
+      populateNameDropdown();
+      elName.value = (elName.value === nid) ? '' : nid;
+      renderReport(true);
+    });
+
+    async function exportExcelOt() {
+      const btn = btnExcel;
+      const originalText = btn ? btn.innerHTML : '⬇️ Export Excel';
+      if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Menyiapkan...'; }
+
+      try {
+        const startDateStr = document.getElementById('otRepStart')?.value || '';
+        const endDateStr = document.getElementById('otRepEnd')?.value || '';
+        if (startDateStr && endDateStr) {
+          const [sy, sm, sd] = startDateStr.split('-').map(Number);
+          const [ey, em, ed] = endDateStr.split('-').map(Number);
+          const startMs = new Date(sy, sm - 1, sd, 0, 0, 0, 0).getTime();
+          const endMs = new Date(ey, em - 1, ed, 23, 59, 59, 999).getTime() + (6 * 3600 * 1000);
+          await Promise.all([
+            typeof window.ensureHistory === 'function' ? window.ensureHistory(startMs, endMs) : Promise.resolve(),
+            ensureScheduleMonths(startDateStr, endDateStr)
+          ]);
+        }
+
+        const list = getOtReportData();
+        if (list.length === 0) {
+          alert('Tidak ada data lembur untuk diexport!');
+          return;
+        }
+
+        if (typeof XLSX === 'undefined' && typeof window.ensureXLSX === 'function') {
+          await window.ensureXLSX();
+        }
+        if (typeof XLSX === 'undefined') { alert('Library Excel gagal dimuat.'); return; }
+
+        // Sheet 1: Rincian Harian
+        const detailRows = list.map((r, i) => ({
+          'No': i + 1,
+          'Tanggal': r.date,
+          'NID': r.nid,
+          'Nama': r.name,
+          'Jabatan': r.title,
+          'Perusahaan': r.company,
+          'Shift': r.shiftCode,
+          'Jadwal Pulang': r.shiftEnd,
+          'Jam Masuk': r.actualIn,
+          'Jam Pulang': r.actualOut,
+          'Durasi': r.desc,
+          'Durasi (Menit)': r.durationMins,
+          'Durasi (Jam)': Number((r.durationMins / 60).toFixed(2)),
+          'Keterangan': r.noteLabel
+        }));
+
+        // Sheet 2: Rekap Akumulasi per Karyawan
+        const empAgg = new Map();
+        list.forEach(r => {
+          if (!empAgg.has(r.nid)) empAgg.set(r.nid, { nid: r.nid, name: r.name, company: r.company, count: 0, mins: 0 });
+          const x = empAgg.get(r.nid);
+          x.count++;
+          x.mins += r.durationMins;
+        });
+        const summaryRows = Array.from(empAgg.values())
+          .sort((a, b) => b.mins - a.mins)
+          .map((s, i) => ({
+            'No': i + 1,
+            'NID': s.nid,
+            'Nama': s.name,
+            'Perusahaan': s.company,
+            'Jumlah Hari Lembur': s.count,
+            'Total Durasi': formatDuration(s.mins),
+            'Total Menit': s.mins,
+            'Total Jam (Desimal)': Number((s.mins / 60).toFixed(2))
+          }));
+
+        const wb = XLSX.utils.book_new();
+        const ws1 = XLSX.utils.json_to_sheet(detailRows);
+        ws1['!cols'] = [{ wch: 5 }, { wch: 12 }, { wch: 14 }, { wch: 24 }, { wch: 18 }, { wch: 22 }, { wch: 10 }, { wch: 13 }, { wch: 11 }, { wch: 13 }, { wch: 12 }, { wch: 14 }, { wch: 13 }, { wch: 24 }];
+        XLSX.utils.book_append_sheet(wb, ws1, 'Rincian Lembur');
+
+        const ws2 = XLSX.utils.json_to_sheet(summaryRows);
+        ws2['!cols'] = [{ wch: 5 }, { wch: 14 }, { wch: 24 }, { wch: 22 }, { wch: 18 }, { wch: 14 }, { wch: 12 }, { wch: 18 }];
+        XLSX.utils.book_append_sheet(wb, ws2, 'Rekap Per Karyawan');
+
+        XLSX.writeFile(wb, `Laporan_Overtime_${startDateStr}_sd_${endDateStr}.xlsx`);
+        if (window.toast) toast('Laporan Overtime (Excel) berhasil diunduh.');
+      } catch (err) {
+        console.error('Gagal export Excel overtime:', err);
+        alert('Gagal membuat Excel: ' + err.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
+      }
     }
 
     async function exportPDF() {
-      // Show Loading state on button if possible
-      const btn = document.getElementById('btnExportOtPdf');
-      const originalText = btn ? btn.innerHTML : 'Export PDF';
+      const btn = btnPdf;
+      const originalText = btn ? btn.innerHTML : '📄 Export PDF';
       if (btn) {
         btn.disabled = true;
         btn.innerHTML = '⏳ Menyiapkan...';
       }
 
       try {
-        // Fetch history first
-        if (typeof ensureHistory === 'function') {
-          const startDateStr = document.getElementById('otRepStart')?.value || '';
-          const endDateStr = document.getElementById('otRepEnd')?.value || '';
-          if (startDateStr && endDateStr) {
-            const startParts = startDateStr.split('-');
-            const endParts = endDateStr.split('-');
-            const startMs = new Date(startParts[0], startParts[1] - 1, startParts[2], 0, 0, 0).getTime();
-            const endMs = new Date(endParts[0], endParts[1] - 1, endParts[2], 23, 59, 59).getTime();
-
-            await ensureHistory(startMs, endMs);
-          }
+        const startDateStr = document.getElementById('otRepStart')?.value || '';
+        const endDateStr = document.getElementById('otRepEnd')?.value || '';
+        if (startDateStr && endDateStr) {
+          const [sy, sm, sd] = startDateStr.split('-').map(Number);
+          const [ey, em, ed] = endDateStr.split('-').map(Number);
+          const startMs = new Date(sy, sm - 1, sd, 0, 0, 0, 0).getTime();
+          const endMs = new Date(ey, em - 1, ed, 23, 59, 59, 999).getTime() + (6 * 3600 * 1000);
+          await Promise.all([
+            typeof window.ensureHistory === 'function' ? window.ensureHistory(startMs, endMs) : Promise.resolve(),
+            ensureScheduleMonths(startDateStr, endDateStr)
+          ]);
         }
 
         const list = getOtReportData();
         if (list.length === 0) {
           alert("Tidak ada data untuk diexport!");
-          if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
           return;
         }
 
@@ -5616,26 +6462,58 @@ function fs(btnSel, targetSel) {
         }
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF('l', 'mm', 'a4');
+        const pageWidth = doc.internal.pageSize.getWidth();
 
-        // Simple Header
-        doc.setFontSize(16);
-        doc.text('Laporan Overtime', 14, 15);
-        doc.setFontSize(10);
-        doc.text(`Periode: ${document.getElementById('otRepStart').value} s.d ${document.getElementById('otRepEnd').value}`, 14, 22);
+        // PLN NPS Corporate Header Band
+        doc.setFillColor(0, 58, 107); // PLN Navy
+        doc.rect(0, 0, pageWidth, 10, 'F');
+        doc.setFillColor(255, 209, 0); // PLN Gold
+        doc.rect(0, 10, pageWidth, 1.5, 'F');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(15);
+        doc.setTextColor(0, 58, 107);
+        doc.text('LAPORAN OVERTIME KARYAWAN (DAYTIME)', 14, 21);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.5);
+        doc.setTextColor(71, 85, 105);
+        const selComp = elComp?.value || 'Semua Perusahaan';
+        const selEmpText = elName?.value ? (elName.options[elName.selectedIndex]?.text || elName.value) : 'Semua Karyawan';
+        const totalMins = list.reduce((sum, r) => sum + r.durationMins, 0);
+        const uniqEmp = new Set(list.map(r => r.nid)).size;
+
+        doc.text(`PT PLN Nusantara Power Services • Unit PLTU Ampana`, 14, 27);
+        doc.text(`Periode: ${startDateStr} s.d. ${endDateStr}   |   Perusahaan: ${selComp}   |   Karyawan: ${selEmpText}`, 14, 32.5);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(0, 91, 150);
+        doc.text(`Ringkasan: ${uniqEmp} Karyawan  •  ${list.length} Kejadian  •  Total Lembur: ${formatDuration(totalMins)} (${formatDecimalHours(totalMins)} Jam)`, 14, 38.5);
 
         const data = list.map((r, i) => [
-          i + 1, r.date, r.name, r.nid, r.shiftCode, r.actualOut, r.desc
+          i + 1,
+          r.date,
+          r.nid,
+          r.name,
+          r.company,
+          `${r.shiftCode} (${r.shiftEnd})`,
+          r.actualIn,
+          r.actualOut,
+          `${r.desc} (${r.decimalHours}j)`,
+          r.noteLabel
         ]);
 
         doc.autoTable({
-          head: [['No', 'Tanggal', 'Nama', 'NID', 'Shift', 'Jam Pulang', 'Durasi']],
+          head: [['No', 'Tanggal', 'NID', 'Nama', 'Perusahaan', 'Shift', 'Masuk', 'Pulang', 'Durasi', 'Keterangan']],
           body: data,
-          startY: 30,
+          startY: 43,
           theme: 'grid',
-          headStyles: { fillColor: [220, 38, 38] } // Red header for overtime
+          styles: { fontSize: 8.5, cellPadding: 2.5 },
+          headStyles: { fillColor: [0, 58, 107], textColor: [255, 255, 255], fontStyle: 'bold' },
+          alternateRowStyles: { fillColor: [244, 249, 254] }
         });
 
-        doc.save('Laporan_Overtime.pdf');
+        doc.save(`Laporan_Overtime_${startDateStr}_sd_${endDateStr}.pdf`);
+        if (window.toast) toast('Laporan Overtime (PDF) berhasil diunduh.');
       } catch (error) {
         console.error("Gagal export PDF:", error);
         alert("Terjadi kesalahan saat membuat PDF.");
@@ -5647,13 +6525,14 @@ function fs(btnSel, targetSel) {
       }
     }
 
-    if (btnGen) btnGen.onclick = renderReport;
+    if (btnGen) btnGen.onclick = () => renderReport(false);
     if (btnPdf) btnPdf.onclick = exportPDF;
+    if (btnExcel) btnExcel.onclick = exportExcelOt;
 
-    // Expose for debugging if needed
-    window.renderOvertimeReport = renderReport;
-    window.getOtReportData = getOtReportData; // Expose for Console Test Script
-  })(); // IIFE - runs immediately when app.js is parsed
+    // Expose globally
+    window.renderOvertimeReport = () => renderReport(false);
+    window.getOtReportData = getOtReportData;
+  })();
 
 
 
@@ -5688,47 +6567,81 @@ function fs(btnSel, targetSel) {
       return dates;
     };
 
-    // Helper: Fetch History if Needed
+    // Helper: Paginated Supabase fetch (eliminates silent 1,000-row PostgREST truncation!)
+    async function fetchAllRange(table, startMs, endMs) {
+      const PAGE_SIZE = 1000;
+      const MAX_PAGES = 25; // up to 25,000 rows safely
+      const all = [];
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const from = page * PAGE_SIZE;
+        const to = from + PAGE_SIZE - 1;
+        const { data, error } = await window.sb
+          .from(table)
+          .select('*')
+          .gte('ts', startMs)
+          .lte('ts', endMs)
+          .order('ts', { ascending: true })
+          .range(from, to);
+        if (error) {
+          console.warn(`fetchAllRange(${table}) page ${page} error:`, error);
+          break;
+        }
+        if (!data || data.length === 0) break;
+        all.push(...data);
+        if (data.length < PAGE_SIZE) break;
+      }
+      return all;
+    }
+
+    const parseHistTs = (v) => {
+      if (typeof v === 'number') return v;
+      if (typeof v === 'string') {
+        if (/^\d+$/.test(v)) return parseInt(v, 10);
+        if (v.includes('T') && !v.endsWith('Z') && !v.includes('+')) return new Date(v + 'Z').getTime();
+        return new Date(v).getTime();
+      }
+      return NaN;
+    };
+
+    // Helper: Fetch History if Needed (paginated & safe dedupe by ts+nid+status)
     async function ensureHistory(startMs, endMs) {
       if (!window.sb) return;
-
-      // Check if we have data covering this range. 
-      // Simplified heuristic: If looking for past data (before Today), 
-      // and we haven't fetched it yet, then fetch.
-      // Better: Keep track of fetched ranges?
-      // SIMPLEST: Just fetch. Supabase is fast. Overlap is handled by uniqueness check.
 
       const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
       if (startMs >= todayStart.getTime()) return; // Today's data is already auto-synced
 
-      const btn = document.getElementById('btnFilterAtt');
-      if (btn) { btn.disabled = true; btn.textContent = 'loading...'; }
+      const attSec = document.getElementById('route-attendance');
+      const btn = (attSec && !attSec.classList.contains('hidden')) ? document.getElementById('btnFilterAtt') : null;
+      const origBtnHtml = btn ? btn.innerHTML : null;
+      if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Memuat...'; }
 
       try {
-        console.log(`Fetch History: ${new Date(startMs).toLocaleDateString()} - ${new Date(endMs).toLocaleDateString()}`);
+        console.log(`Fetch History (paginated): ${new Date(startMs).toLocaleDateString()} - ${new Date(endMs).toLocaleDateString()}`);
 
-        // Fetch Attendance & Breaks in parallel
-        const [{ data: atts }, { data: brks }] = await Promise.all([
-          window.sb.from('attendance').select('*').gte('ts', startMs).lte('ts', endMs),
-          window.sb.from('breaks').select('*').gte('ts', startMs).lte('ts', endMs)
+        const [atts, brks] = await Promise.all([
+          fetchAllRange('attendance', startMs, endMs),
+          fetchAllRange('breaks', startMs, endMs)
         ]);
 
-        // Merge to window.attendance
-        if (atts || brks) {
+        if (atts.length || brks.length) {
           const newItems = [];
 
-          if (atts) atts.forEach(x => {
+          atts.forEach(x => {
+            const tsVal = parseHistTs(x.ts);
+            if (isNaN(tsVal)) return;
             newItems.push({
-              ts: Number(x.ts),
+              ts: tsVal,
               status: x.status, nid: x.nid, name: x.name,
               title: x.title, company: x.company, shift: x.shift,
               note: x.note, late: x.late, okShift: x.ok_shift
             });
           });
 
-          if (brks) brks.forEach(x => {
+          brks.forEach(x => {
+            const tsVal = parseHistTs(x.ts);
+            if (isNaN(tsVal)) return;
             newItems.push({
-              ts: Number(x.ts),
+              ts: tsVal,
               status: x.status, nid: x.nid, name: x.name,
               title: '', company: x.company, shift: '',
               note: (x.status === 'break_out' ? 'Izin Keluar / Istirahat' : 'Kembali Masuk'),
@@ -5736,18 +6649,18 @@ function fs(btnSel, targetSel) {
             });
           });
 
-          // Merge avoiding duplicates (by TS)
-          // Use Map for O(N)
+          // Dedupe by composite key (ts|nid|status) so concurrent scans never overwrite each other
           const merged = new Map();
-          window.attendance.forEach(a => merged.set(a.ts, a));
-          newItems.forEach(a => merged.set(a.ts, a));
+          const makeKey = (a) => `${a.ts}|${a.nid || ''}|${a.status || ''}`;
+          (window.attendance || []).forEach(a => merged.set(makeKey(a), a));
+          newItems.forEach(a => merged.set(makeKey(a), a));
 
           window.attendance = Array.from(merged.values()).sort((a, b) => a.ts - b.ts);
         }
       } catch (e) {
         console.error("History fetch error:", e);
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Tampilkan'; }
+        if (btn && origBtnHtml !== null) { btn.disabled = false; btn.innerHTML = origBtnHtml; }
       }
     }
 
@@ -6230,166 +7143,223 @@ function fs(btnSel, targetSel) {
     }
   };
 
-  function getInventoryFilterDates() {
-    const dStart = document.getElementById('invDateStart')?.value;
-    const dEnd = document.getElementById('invDateEnd')?.value;
-    return {
-      start: dStart ? new Date(dStart) : null,
-      end: dEnd ? new Date(dEnd) : null
-    };
+  function parseInvLocalDate(ymd, isEnd) {
+    if (!ymd) return null;
+    const parts = String(ymd).split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return null;
+    return isEnd
+      ? new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999)
+      : new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0);
+  }
+
+  function toLocalDatetimeInputValue(val) {
+    const d = val ? new Date(val) : new Date();
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function getInventoryPrimaryTime(item) {
+    const raw = item.timeIn || item.time || item.timeOut;
+    if (!raw) return null;
+    const d = new Date(raw);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function getFilteredInventoryList() {
+    const dStartStr = document.getElementById('invDateStart')?.value || '';
+    const dEndStr = document.getElementById('invDateEnd')?.value || '';
+    const statusFilter = document.getElementById('invStatusFilter')?.value || '';
+    const searchQ = (document.getElementById('invSearch')?.value || '').trim().toLowerCase();
+
+    let startObj = parseInvLocalDate(dStartStr, false);
+    let endObj = parseInvLocalDate(dEndStr, true);
+    if (startObj && endObj && startObj > endObj) {
+      const tmp = startObj;
+      startObj = new Date(endObj.getFullYear(), endObj.getMonth(), endObj.getDate(), 0, 0, 0, 0);
+      endObj = new Date(tmp.getFullYear(), tmp.getMonth(), tmp.getDate(), 23, 59, 59, 999);
+    }
+
+    let filtered = [...inventoryData];
+    if (startObj || endObj || statusFilter || searchQ) {
+      filtered = filtered.filter(item => {
+        const refDate = getInventoryPrimaryTime(item);
+        if ((startObj || endObj) && !refDate) return false;
+        if (startObj && refDate.getTime() < startObj.getTime()) return false;
+        if (endObj && refDate.getTime() > endObj.getTime()) return false;
+
+        if (statusFilter) {
+          const isDirectOut = item.type === 'OUT' && !item.timeIn;
+          const isCheckedOut = Boolean(item.timeOut);
+          if (statusFilter === 'onsite' && (isDirectOut || isCheckedOut)) return false;
+          if (statusFilter === 'checked_out' && (!isCheckedOut || isDirectOut)) return false;
+          if (statusFilter === 'direct_out' && !isDirectOut) return false;
+        }
+
+        if (searchQ) {
+          const raw = [item.carrier, item.company, item.item, item.dest, item.officer].join(' ').toLowerCase();
+          if (!raw.includes(searchQ)) return false;
+        }
+        return true;
+      });
+    }
+
+    return filtered.sort((a, b) => {
+      const ta = getInventoryPrimaryTime(a)?.getTime() || 0;
+      const tb = getInventoryPrimaryTime(b)?.getTime() || 0;
+      return tb - ta;
+    });
   }
 
   function renderInventory() {
     const tbody = document.querySelector('#route-inventory tbody');
     if (!tbody) return;
 
-    const { start, end } = getInventoryFilterDates();
-    const searchQ = document.getElementById('invSearch')?.value?.toLowerCase() || '';
+    const sorted = getFilteredInventoryList();
+    const hasFilter = Boolean(
+      document.getElementById('invDateStart')?.value ||
+      document.getElementById('invDateEnd')?.value ||
+      document.getElementById('invStatusFilter')?.value ||
+      document.getElementById('invSearch')?.value?.trim()
+    );
 
-    // Filter logic
-    let filtered = [...inventoryData];
-    if (start || end || searchQ) {
-      filtered = filtered.filter(item => {
-        // Date Logic
-        const t = item.timeIn || item.time || item.timeOut;
-        if (!t) return false;
-        const d = new Date(t);
-        d.setHours(0, 0, 0, 0); // Normalize
+    // Accurate Inventory Summary:
+    // - Barang Masuk (IN): entries with an inbound arrival (type === 'IN' or timeIn present)
+    // - Barang Keluar (OUT): entries already checked out (timeOut present) OR direct outbound (type === 'OUT')
+    // - Masih Di Lokasi: inbound entries without timeOut yet
+    let countIn = 0;
+    let countCheckedOut = 0;
+    let countDirectOut = 0;
+    let countOnSite = 0;
 
-        if (start) {
-          const s = new Date(start); s.setHours(0, 0, 0, 0);
-          if (d < s) return false;
-        }
-        if (end) {
-          const e = new Date(end); e.setHours(0, 0, 0, 0);
-          if (d > e) return false;
-        }
-
-        // Search Logic
-        if (searchQ) {
-          const raw = [
-            item.carrier, item.company, item.item, item.dest, item.officer
-          ].join(' ').toLowerCase();
-          if (!raw.includes(searchQ)) return false;
-        }
-
-        return true;
-      });
-    }
-
-    // Sort by timeIn desc
-    const sorted = filtered.sort((a, b) => new Date(b.timeIn || b.time || 0) - new Date(a.timeIn || a.time || 0));
-
-    // Hitung ringkasan (summary) data barang masuk/keluar
-    let totalIn = 0;
-    let totalOut = 0;
     sorted.forEach(item => {
-      if (item.type === 'IN') {
-        totalIn++;
-      } else if (item.type === 'OUT') {
-        totalOut++;
+      const isDirectOut = item.type === 'OUT' && !item.timeIn;
+      if (isDirectOut) {
+        countDirectOut++;
+      } else {
+        countIn++;
+        if (item.timeOut) countCheckedOut++;
+        else countOnSite++;
       }
     });
+    const countOutTotal = countCheckedOut + countDirectOut;
 
-    const elIn = document.getElementById('invSummaryIn');
-    const elOut = document.getElementById('invSummaryOut');
-    const elTotal = document.getElementById('invSummaryTotal');
-    if (elIn) elIn.textContent = totalIn;
-    if (elOut) elOut.textContent = totalOut;
-    if (elTotal) elTotal.textContent = sorted.length;
+    const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setTxt('invSummaryIn', String(countIn));
+    setTxt('invSummaryInSub', `${countOnSite} masih di lokasi • ${countCheckedOut} sudah keluar`);
+    setTxt('invSummaryOut', String(countOutTotal));
+    setTxt('invSummaryOutSub', `${countCheckedOut} check-out • ${countDirectOut} langsung keluar`);
+    setTxt('invSummaryTotal', String(sorted.length));
+    setTxt('invSummaryTotalSub', hasFilter ? `Dari total ${inventoryData.length} log tersimpan` : 'Seluruh riwayat keluar masuk barang');
+
+    // Header Banner Pills & Table Counter
+    setTxt('invHdrOnSite', String(countOnSite));
+    setTxt('invHdrOut', String(countOutTotal));
+    setTxt('invHdrTotal', String(sorted.length));
+    setTxt('invCountPill', `${sorted.length} Transaksi`);
 
     if (sorted.length === 0) {
-      if (start || end || searchQ) tbody.innerHTML = '<tr><td colspan="11" class="muted" style="text-align:center; padding: 20px;">Data tidak ditemukan untuk filter ini.</td></tr>';
-      else tbody.innerHTML = '<tr><td colspan="11" class="muted" style="text-align:center; padding: 20px;">Belum ada data log barang.</td></tr>';
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="11" class="inv-empty-cell">
+            <div class="inv-empty-title">${hasFilter ? 'Data log barang tidak ditemukan untuk filter ini' : 'Belum ada data keluar masuk barang'}</div>
+            <div class="inv-empty-sub">${hasFilter ? 'Coba ubah rentang tanggal, status, atau kata kunci pencarian.' : 'Klik tombol "+ Buat Laporan" untuk mencatat barang masuk atau keluar.'}</div>
+          </td>
+        </tr>`;
       return;
     }
 
+    const fmtDate = (d) => d ? d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+    const fmtHM = (d) => d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '-';
+
     tbody.innerHTML = sorted.map((item, idx) => {
-      // Migration fallback
-      const tIn = item.timeIn || item.time;
+      const isDirectOut = item.type === 'OUT' && !item.timeIn;
+      const dRef = getInventoryPrimaryTime(item);
+      const dIn = (!isDirectOut && (item.timeIn || item.time)) ? new Date(item.timeIn || item.time) : null;
+      const dOut = item.timeOut ? new Date(item.timeOut) : (isDirectOut ? dRef : null);
 
-      const dIn = tIn ? new Date(tIn) : null;
-      const dateStr = dIn ? dIn.toLocaleDateString('id-ID') : '-';
-      const timeInStr = dIn ? dIn.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-';
-
-      let timeOutStr = '-';
-      let actionBtn = `
-      <div style="display:flex; gap:4px; justify-content:center;">
-        <button class="btn small" onclick="viewInventoryDetail('${item.id}')" title="Lihat Detail" style="padding:2px 6px; font-size:12px; background:#3b82f6; border-color:#3b82f6; color:white;">👁️</button>
-        <button class="btn small primary" onclick="checkoutInventory('${item.id}')" title="Barang Keluar" style="padding:2px 6px; font-size:12px;">📤</button>
-        <button class="btn small" onclick="editInventory('${item.id}')" title="Edit Data" style="padding:2px 6px; font-size:12px; background:#f59e0b; border-color:#f59e0b; color:white;">✏️</button>
-        <button class="btn small danger" onclick="deleteInventory('${item.id}')" title="Hapus Data" style="padding:2px 6px; font-size:12px;">🗑️</button>
-      </div>
-    `;
-
-      if (item.timeOut) {
-        const dOut = new Date(item.timeOut);
-        timeOutStr = dOut.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-        actionBtn = `
-        <div style="display:flex; gap:4px; justify-content:center;">
-          <button class="btn small" onclick="viewInventoryDetail('${item.id}')" title="Lihat Detail" style="padding:2px 6px; font-size:12px; background:#3b82f6; border-color:#3b82f6; color:white;">👁️</button>
-          <span class="badge success" style="background:#e6fffa; color:#047857; padding:2px 6px; border-radius:12px; font-size:11px; font-weight:bold;">Selesai</span>
-          <button class="btn small" onclick="editInventory('${item.id}')" title="Edit Data" style="padding:2px 6px; font-size:12px; background:#f59e0b; border-color:#f59e0b; color:white;">✏️</button>
-          <button class="btn small danger" onclick="deleteInventory('${item.id}')" title="Hapus Data" style="padding:2px 6px; font-size:12px;">🗑️</button>
-        </div>
-      `;
-      }
-      // Fallback for old data with type='OUT'
-      else if (item.type === 'OUT') {
-        timeOutStr = timeInStr;
-        actionBtn = `
-        <div style="display:flex; gap:4px; justify-content:center; align-items:center;">
-          <button class="btn small" onclick="viewInventoryDetail('${item.id}')" title="Lihat Detail" style="padding:2px 6px; font-size:12px; background:#3b82f6; border-color:#3b82f6; color:white;">👁️</button>
-          <span class="badge" style="opacity:0.6; font-size:11px;">Legacy Log</span>
-        </div>
-      `;
+      const dateStr = fmtDate(dRef);
+      const timeInStr = (dIn && !isNaN(dIn.getTime())) ? fmtHM(dIn) : '—';
+      let timeOutStr = '—';
+      if (dOut && !isNaN(dOut.getTime())) {
+        const sameDay = dIn && !isNaN(dIn.getTime()) &&
+          dIn.getFullYear() === dOut.getFullYear() &&
+          dIn.getMonth() === dOut.getMonth() &&
+          dIn.getDate() === dOut.getDate();
+        timeOutStr = fmtHM(dOut) + (dIn && !sameDay ? `<span class="inv-cross-day">${fmtDate(dOut)}</span>` : '');
       }
 
-      // Render Photo Thumbnails
-      let photosHtml = '<span class="muted">-</span>';
+      let statusBadge = '<span class="inv-badge inv-badge-onsite">Di Lokasi</span>';
+      if (isDirectOut) statusBadge = '<span class="inv-badge inv-badge-direct">Keluar</span>';
+      else if (item.timeOut) statusBadge = '<span class="inv-badge inv-badge-done">Selesai</span>';
+
+      const safeId = esc(item.id).replace(/'/g, "\\'");
+      const checkoutBtn = (!isDirectOut && !item.timeOut)
+        ? `<button type="button" class="inv-act-btn act-out" onclick="checkoutInventory('${safeId}')" title="Check-out / Barang Keluar">
+             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+           </button>`
+        : '';
+
+      const actionBtn = `
+        <div class="inv-row-actions">
+          <button type="button" class="inv-act-btn act-view" onclick="viewInventoryDetail('${safeId}')" title="Lihat Detail">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          </button>
+          ${checkoutBtn}
+          <button type="button" class="inv-act-btn act-edit" onclick="editInventory('${safeId}')" title="Edit Data">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+          </button>
+          <button type="button" class="inv-act-btn act-del" onclick="deleteInventory('${safeId}')" title="Hapus Data">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+          </button>
+        </div>`;
+
+      let photosHtml = '<span class="inv-muted-dash">—</span>';
       if (item.photos && Array.isArray(item.photos) && item.photos.length > 0) {
         photosHtml = `
-          <div style="display:flex; gap:4px; justify-content:center;">
-            ${item.photos.map((photo, pIdx) => `
-              <img src="${photo}" onclick="window.showInventoryPhotoDetail('${item.id}', ${pIdx})" 
-                   style="width:32px; height:32px; object-fit:cover; border-radius:4px; cursor:pointer; border:1px solid #ddd; transition: transform 0.2s;"
-                   class="inv-thumb-hover"
-                   alt="Foto ${pIdx + 1}">
+          <div class="inv-photos-wrap">
+            ${item.photos.slice(0, 2).map((photo, pIdx) => `
+              <img src="${photo}" onclick="window.showInventoryPhotoDetail('${safeId}', ${pIdx})"
+                   class="inv-thumb-hover" alt="Foto ${pIdx + 1}" title="Klik untuk memperbesar">
             `).join('')}
-          </div>
-        `;
+            ${item.photos.length > 2 ? `<span class="inv-photo-more">+${item.photos.length - 2}</span>` : ''}
+          </div>`;
       }
 
       return `
-          <tr>
-            <td data-label="No">${sorted.length - idx}</td>
-            <td data-label="Tanggal">${dateStr}</td>
-            <td data-label="Masuk">${timeInStr}</td>
-            <td data-label="Keluar">${timeOutStr}</td>
-            <td data-label="Pembawa">${item.carrier || '-'}</td>
-            <td data-label="Perusahaan">${item.company || '-'}</td>
-            <td data-label="Barang">${item.item || '-'}</td>
-            <td data-label="Foto">${photosHtml}</td>
-            <td data-label="Tujuan">${item.dest || '-'}</td>
-            <td data-label="Petugas" style="font-family:cursive; opacity:0.7">${item.officer || 'Security'}</td>
-            <td data-label="Aksi" style="text-align:center">${actionBtn}</td>
-          </tr>
-        `;
+        <tr>
+          <td class="td-center inv-num">${sorted.length - idx}</td>
+          <td class="inv-date">${dateStr}</td>
+          <td class="td-center inv-mono">${timeInStr}</td>
+          <td class="td-center inv-mono">${timeOutStr}</td>
+          <td>
+            <div class="inv-carrier">${esc(item.carrier || '-')}</div>
+            ${statusBadge}
+          </td>
+          <td class="inv-comp">${esc(item.company || '-')}</td>
+          <td class="inv-item-cell">${esc(item.item || '-')}</td>
+          <td class="td-center">${photosHtml}</td>
+          <td class="inv-dest">${esc(item.dest || '-')}</td>
+          <td class="inv-officer">${esc(item.officer || 'Security')}</td>
+          <td class="td-right">${actionBtn}</td>
+        </tr>`;
     }).join('');
   }
 
-  // Action: Edit Inventory
+  // Action: Edit Inventory (fixes UTC -8h bug & stops live clock overwrite!)
   window.editInventory = function (id) {
     const item = inventoryData.find(x => x.id === id);
     if (!item) return;
 
-    // Open Modal
     window.openInvModal();
+    // Stop auto-updating clock immediately so edited record's original timestamp is NEVER overwritten!
+    if (typeof invTimeInterval !== 'undefined' && invTimeInterval) {
+      clearInterval(invTimeInterval);
+      invTimeInterval = null;
+    }
 
-    // Populate Fields
     const elId = document.getElementById('iId');
     const elTime = document.getElementById('iTime');
-    const elType = document.getElementById('iType'); // Select
+    const elType = document.getElementById('iType');
     const elCarrier = document.getElementById('iCarrier');
     const elCompany = document.getElementById('iCompany');
     const elItem = document.getElementById('iItem');
@@ -6397,27 +7367,22 @@ function fs(btnSel, targetSel) {
     const elOfficer = document.getElementById('iOfficer');
 
     if (elId) elId.value = item.id;
+    const tVal = (item.type === 'OUT' && !item.timeIn) ? (item.timeOut || item.time) : (item.timeIn || item.time || item.timeOut);
+    if (elTime) elTime.value = toLocalDatetimeInputValue(tVal);
 
-    // Restore Time (IN or OUT based on type)
-    // For simplicity, we load 'timeIn' if IN, 'timeOut' if OUT (direct out)
-    const tVal = item.timeIn || item.timeOut || new Date().toISOString();
-    if (elTime) elTime.value = new Date(tVal).toISOString().slice(0, 16); // Local datetime-local format approx
-
-    if (elType) elType.value = item.type;
+    if (elType) elType.value = item.type || 'IN';
     if (elCarrier) elCarrier.value = item.carrier || '';
     if (elCompany) elCompany.value = item.company || '';
     if (elItem) elItem.value = item.item || '';
     if (elDest) elDest.value = item.dest || '';
     if (elOfficer) elOfficer.value = item.officer || '';
 
-    // Restore photos
     tempUploadedPhotos = [...(item.photos || [])];
     renderTempPhotosPreview();
 
-    // Update Title
     const title = document.getElementById('invModalTitle');
     if (title) title.textContent = 'Edit Data Barang';
-  }
+  };
 
   // Action: Delete Inventory
   // Action: Delete Inventory
@@ -6575,104 +7540,93 @@ function fs(btnSel, targetSel) {
   };
 
 
-  // Action: Export Inventory PDF
+  // Action: Export Inventory PDF (100% matching UI filter & PLN NPS Corporate Style)
   window.exportInventoryPDF = async function () {
     if (!window.jspdf && typeof window.ensureJsPDF === 'function') {
       try { await window.ensureJsPDF(); } catch (e) { console.error(e); }
     }
     if (!window.jspdf) { alert('Library PDF belum dimuat.'); return; }
-    const data = inventoryData; // Uses global filtered/active data if possible, or just all
-    // Note: ideally we should respect the current filter. 
-    // Let's re-run filter logic or assumes inventoryData is valid.
-    // But wait, renderInventory uses specific filter.
-    // Let's replicate strict filter logic for PDF to match visuals.
 
-    const { start, end } = getInventoryFilterDates();
-    const searchQ = document.getElementById('invSearch')?.value?.toLowerCase() || '';
-
-    let filtered = [...inventoryData];
-    if (start || end || searchQ) {
-      filtered = filtered.filter(item => {
-        const t = item.timeIn || item.time || item.timeOut;
-        if (!t) return false;
-        const d = new Date(t);
-        d.setHours(0, 0, 0, 0);
-
-        if (start) {
-          const s = new Date(start); s.setHours(0, 0, 0, 0);
-          if (d < s) return false;
-        }
-        if (end) {
-          const e = new Date(end); e.setHours(0, 0, 0, 0);
-          if (d > e) return false;
-        }
-        if (searchQ) {
-          const raw = [item.carrier, item.company, item.item, item.dest, item.officer].join(' ').toLowerCase();
-          if (!raw.includes(searchQ)) return false;
-        }
-        return true;
-      });
-    }
-
-    // Sort
-    filtered.sort((a, b) => new Date(b.timeIn || 0) - new Date(a.timeIn || 0));
-
+    const filtered = getFilteredInventoryList();
     if (filtered.length === 0) {
-      alert("Tidak ada data untuk diexport!");
+      alert('Tidak ada data untuk diexport!');
       return;
     }
 
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF('l', 'mm', 'a4'); // Landscape
+    const doc = new jsPDF('l', 'mm', 'a4'); // Landscape A4
 
-    // Helper
-    const fmt = (ts) => {
-      if (!ts) return '-';
-      return new Date(ts).toLocaleString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    };
+    const fmtDate = (d) => d ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}` : '-';
+    const fmtHM = (d) => d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '-';
 
-    // Header
+    // PLN NPS Corporate Navy Header + Gold Stripe
+    doc.setFillColor(0, 58, 107);
+    doc.rect(0, 0, 297, 22, 'F');
+    doc.setFillColor(255, 209, 0);
+    doc.rect(0, 22, 297, 2, 'F');
+
+    doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
-    doc.text('Laporan Keluar Masuk Barang', 14, 15);
-    doc.setFontSize(10);
-    doc.text(`Dicetak pada: ${new Date().toLocaleString('id-ID')}`, 14, 22);
+    doc.setTextColor(255, 255, 255);
+    doc.text('LAPORAN KELUAR MASUK BARANG (LOGISTIK)', 14, 10.5);
 
-    // Table
-    const rows = filtered.map((item, i) => [
-      i + 1,
-      fmt(item.timeIn || item.time).split(' ')[0], // Tanggal
-      fmt(item.timeIn || item.time).split(' ')[1] || '-', // Jam Masuk
-      item.timeOut ? fmt(item.timeOut).split(' ')[1] : '-', // Jam Keluar
-      item.carrier || '-',
-      item.company || '-',
-      item.item || '-',
-      item.dest || '-',
-      item.officer || '-'
-    ]);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(210, 235, 252);
+    const dStartStr = document.getElementById('invDateStart')?.value || '';
+    const dEndStr = document.getElementById('invDateEnd')?.value || '';
+    const periodTxt = (dStartStr || dEndStr) ? `${dStartStr || '...'} s/d ${dEndStr || '...'}` : 'Semua Periode';
+    doc.text(`PT PLN Nusantara Power Services  |  Periode: ${periodTxt}  |  Total: ${filtered.length} Transaksi  |  Dicetak: ${new Date().toLocaleString('id-ID')}`, 14, 17.5);
 
-    doc.autoTable({
-      head: [['No', 'Tanggal', 'Masuk', 'Keluar', 'Pembawa', 'Perusahaan', 'Barang', 'Tujuan', 'Petugas']],
-      body: rows,
-      startY: 28,
-      theme: 'grid',
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: [22, 163, 74] } // Green header
+    const rows = filtered.map((item, i) => {
+      const isDirectOut = item.type === 'OUT' && !item.timeIn;
+      const dRef = getInventoryPrimaryTime(item);
+      const dIn = (!isDirectOut && (item.timeIn || item.time)) ? new Date(item.timeIn || item.time) : null;
+      const dOut = item.timeOut ? new Date(item.timeOut) : (isDirectOut ? dRef : null);
+      const statusTxt = isDirectOut ? 'Keluar' : (item.timeOut ? 'Selesai' : 'Di Lokasi');
+
+      return [
+        i + 1,
+        fmtDate(dRef),
+        (dIn && !isNaN(dIn.getTime())) ? fmtHM(dIn) : '-',
+        (dOut && !isNaN(dOut.getTime())) ? fmtHM(dOut) : '-',
+        statusTxt,
+        item.carrier || '-',
+        item.company || '-',
+        item.item || '-',
+        item.dest || '-',
+        item.officer || '-'
+      ];
     });
 
-    doc.save(`Laporan_Logistik_${new Date().toISOString().slice(0, 10)}.pdf`);
-  };
+    doc.autoTable({
+      head: [['No', 'Tanggal', 'Masuk', 'Keluar', 'Status', 'Pembawa', 'Perusahaan', 'Jenis Barang & Jumlah', 'Tujuan', 'Petugas']],
+      body: rows,
+      startY: 28,
+      theme: 'striped',
+      styles: { fontSize: 8, cellPadding: 2, textColor: [15, 41, 66] },
+      headStyles: { fillColor: [0, 58, 107], textColor: [255, 255, 255], fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [246, 250, 254] },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 10 },
+        1: { halign: 'center', cellWidth: 22 },
+        2: { halign: 'center', cellWidth: 16 },
+        3: { halign: 'center', cellWidth: 16 },
+        4: { halign: 'center', cellWidth: 20 }
+      }
+    });
 
-  // ... (PDF logic remains) ...
+    doc.save(`Laporan_Logistik_${todayISO()}.pdf`);
+  };
 
   // Bind Buttons
   (() => {
-    // ...
     const dStart = document.getElementById('invDateStart');
     const dEnd = document.getElementById('invDateEnd');
-    const invSearch = document.getElementById('invSearch'); // NEW
+    const invStatus = document.getElementById('invStatusFilter');
+    const invSearch = document.getElementById('invSearch');
     const btnPDF = document.getElementById('btnExportInvPDF');
 
-    // EXPLICITLY DECLARE INVENTORY MODAL ELEMENTS
     const btnOpenInv = document.getElementById('btnOpenInv');
     const invModal = document.getElementById('invModal');
     const btnBackInv = document.getElementById('btnBackInv');
@@ -6680,6 +7634,7 @@ function fs(btnSel, targetSel) {
 
     if (dStart) dStart.addEventListener('change', renderInventory);
     if (dEnd) dEnd.addEventListener('change', renderInventory);
+    if (invStatus) invStatus.addEventListener('change', renderInventory);
     if (invSearch) invSearch.addEventListener('input', renderInventory);
     if (btnPDF) btnPDF.addEventListener('click', window.exportInventoryPDF);
 
@@ -6726,20 +7681,30 @@ function fs(btnSel, targetSel) {
           else { fail++; lastError = error; }
         }
 
-        // 4. Pull
-        const { data: invs } = await window.sb.from('inventory').select('*');
-        if (invs) {
-          const serverMap = new Map(invs.map(x => [x.id, x]));
+        // 4. Pull (paginated to prevent Supabase 1,000-row silent truncation)
+        const invs = [];
+        let invOffset = 0;
+        while (invOffset < 20000) {
+          const { data: page, error: pullErr } = await window.sb
+            .from('inventory')
+            .select('*')
+            .range(invOffset, invOffset + 999);
+          if (pullErr || !page || page.length === 0) break;
+          invs.push(...page);
+          if (page.length < 1000) break;
+          invOffset += 1000;
+        }
+        if (invs.length > 0) {
           const localMap = new Map(inventoryData.map(x => [x.id, x]));
           invs.forEach(x => {
-            if (x.item === 'CONNECTION_TEST') return; // Skip test item if stuck
+            if (x.item === 'CONNECTION_TEST') return;
             localMap.set(x.id, {
               id: x.id, carrier: x.carrier, company: x.company, item: x.item,
               dest: x.dest, officer: x.officer, type: x.type, timeIn: x.time_in, timeOut: x.time_out,
               photos: x.photos || []
             });
           });
-          inventoryData = Array.from(localMap.values()).sort((a, b) => new Date(b.timeIn || 0) - new Date(a.timeIn || 0));
+          inventoryData = Array.from(localMap.values()).sort((a, b) => (getInventoryPrimaryTime(b)?.getTime() || 0) - (getInventoryPrimaryTime(a)?.getTime() || 0));
           saveInventory();
         }
 
@@ -6885,6 +7850,7 @@ function fs(btnSel, targetSel) {
         const idVal = document.getElementById('iId')?.value; // Check hidden ID
         const type = document.getElementById('iType').value;
         const timeVal = document.getElementById('iTime').value;
+        const isoTime = (timeVal && !isNaN(new Date(timeVal).getTime())) ? new Date(timeVal).toISOString() : new Date().toISOString();
         const carrier = document.getElementById('iCarrier').value;
         const company = document.getElementById('iCompany').value;
         const item = document.getElementById('iItem').value;
@@ -6916,13 +7882,13 @@ function fs(btnSel, targetSel) {
             rec.type = type;
             rec.photos = tempUploadedPhotos; // Save photos
 
-            // Update Time logic
+            // Update Time logic (unambiguous ISO so Supabase timestamptz never shifts ±8h)
             if (type === 'IN') {
-              rec.timeIn = timeVal;
+              rec.timeIn = isoTime;
               // Keep timeOut if exists (don't erase checkout time if only editing name)
             } else {
               rec.timeIn = null;
-              rec.timeOut = timeVal;
+              rec.timeOut = isoTime;
             }
           }
         }
@@ -6934,11 +7900,11 @@ function fs(btnSel, targetSel) {
             photos: tempUploadedPhotos // Save photos
           };
           if (type === 'IN') {
-            rec.timeIn = timeVal;
+            rec.timeIn = isoTime;
             rec.timeOut = null;
           } else {
             rec.timeIn = null;
-            rec.timeOut = timeVal;
+            rec.timeOut = isoTime;
           }
           inventoryData.push(rec);
         }
@@ -7149,29 +8115,16 @@ function fs(btnSel, targetSel) {
   }
   window.showEmployeeDetail = showEmployeeDetail;
 
-  // === NEW: Mobile Dashboard Renderer (Gen 2 UI) ===
+  // === NEW: Mobile Dashboard Renderer (Unified 100% Accuracy with Desktop!) ===
   window.renderMobileDashboard = function (isRetry = false) {
-    // Skip mobile dashboard rendering on desktop viewport (hidden via CSS >768px)
     if (window.innerWidth > 768) return;
 
-    // 1. Update Active On-Site Count (Realtime Estimate)
     if (!window.attendance || window.attendance.length === 0) {
       if (!isRetry) setTimeout(() => window.renderMobileDashboard(true), 1500);
-      return;
     }
 
-    const rollingStart = Date.now() - (24 * 60 * 60 * 1000); // 24 Hours
-    const activeMap = new Map();
-    const attToday = attendance.filter(a => a.ts >= rollingStart);
-
-    attToday.sort((a, b) => a.ts - b.ts).forEach(r => {
-      activeMap.set(r.nid, r.status);
-    });
-
-    let activeCount = 0;
-    activeMap.forEach(status => {
-      if (status === 'datang' || status === 'break_in') activeCount++;
-    });
+    const stats = computeDashboardLiveStats();
+    const activeCount = stats.activeSiteList.length;
 
     const elCount = document.getElementById('heroActiveCount_v2');
     if (elCount) {
@@ -7183,11 +8136,9 @@ function fs(btnSel, targetSel) {
       }
     }
 
-    // Sync to small stat card
     const elCount2 = document.getElementById('mobStatActive');
     if (elCount2) elCount2.textContent = activeCount;
 
-    // 2. Update Greeting
     const elGreet = document.getElementById('mobUserGreetName');
     if (elGreet) {
       try {
@@ -7198,7 +8149,6 @@ function fs(btnSel, targetSel) {
       } catch (e) { elGreet.textContent = 'Petugas'; }
     }
 
-    // 3. Daily Stats (Chart & Counts)
     const lbLate = document.getElementById('mobStatLate_v2');
     const lbOntime = document.getElementById('mobStatOntime_v2');
     const lbPct = document.getElementById('mobChartPercent_v2');
@@ -7206,21 +8156,8 @@ function fs(btnSel, targetSel) {
     const cvs = document.getElementById('mobDailyChart_v2');
 
     if (lbLate && lbOntime && cvs) {
-      const sod = new Date(); sod.setHours(0, 0, 0, 0);
-      const todayRecs = attendance.filter(a => a.ts >= sod.getTime() && a.status === 'datang');
-
-      let cntLate = 0;
-      let cntOntime = 0;
-      const unique = new Set();
-
-      todayRecs.sort((a, b) => b.ts - a.ts);
-      todayRecs.forEach(r => {
-        if (!unique.has(r.nid)) {
-          unique.add(r.nid);
-          if (r.late) cntLate++; else cntOntime++;
-        }
-      });
-
+      const cntLate = stats.lateList.length;
+      const cntOntime = stats.ontimeList.length;
       const total = cntLate + cntOntime;
       const rate = total ? Math.round((cntOntime / total) * 100) : 0;
 
@@ -7229,11 +8166,11 @@ function fs(btnSel, targetSel) {
       if (lbPct) lbPct.textContent = rate + '%';
       if (lbTot) lbTot.textContent = total;
 
-      // Update Chart in-place (avoid destroy/recreate flicker & overhead)
       if (window.Chart) {
         const existingChart = Chart.getChart(cvs) || window.mobChartInstance;
         if (existingChart && existingChart.canvas === cvs) {
-          existingChart.data.datasets[0].data = [cntOntime, cntLate];
+          existingChart.data.datasets[0].data = total > 0 ? [cntOntime, cntLate] : [1, 0];
+          existingChart.data.datasets[0].backgroundColor = total > 0 ? ['#10b981', '#ef4444'] : ['#e2e8f0', '#e2e8f0'];
           existingChart.update('none');
           window.mobChartInstance = existingChart;
         } else {
@@ -7243,8 +8180,8 @@ function fs(btnSel, targetSel) {
             data: {
               labels: ['Hadir (Ontime)', 'Terlambat'],
               datasets: [{
-                data: [cntOntime, cntLate],
-                backgroundColor: ['#22c55e', '#ef4444'],
+                data: total > 0 ? [cntOntime, cntLate] : [1, 0],
+                backgroundColor: total > 0 ? ['#10b981', '#ef4444'] : ['#e2e8f0', '#e2e8f0'],
                 borderWidth: 0,
               }]
             },

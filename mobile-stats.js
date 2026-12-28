@@ -178,7 +178,7 @@
             
             return {
                 name: emp ? emp.name : (rec ? rec.name : nid),
-                job: emp ? (emp.job || '-') : '-',
+                job: emp ? (emp.title || emp.job || '-') : '-',
                 company: emp ? (emp.company || '-') : '-',
                 time: rec ? formatTime(rec.ts) : '-',
                 tag: isYesterday ? '⚠️ Masuk Kemarin' : 'Aktif',
@@ -206,7 +206,7 @@
             }
             return {
                 name: emp ? emp.name : (rec ? rec.name : nid),
-                job: emp ? (emp.job || '-') : '-',
+                job: emp ? (emp.title || emp.job || '-') : '-',
                 company: emp ? (emp.company || '-') : '-',
                 time: rec ? formatTime(rec.ts) : '-',
                 tag: 'Terlambat',
@@ -233,7 +233,7 @@
             }
             return {
                 name: emp ? emp.name : (rec ? rec.name : nid),
-                job: emp ? (emp.job || '-') : '-',
+                job: emp ? (emp.title || emp.job || '-') : '-',
                 company: emp ? (emp.company || '-') : '-',
                 time: rec ? formatTime(rec.ts) : '-',
                 tag: 'Tepat Waktu',
@@ -345,64 +345,70 @@
             }
         }
 
-        // === 1. ACTIVE ON-SITE ===
-        var now = Date.now();
-        var rollingStart = now - (24 * 60 * 60 * 1000);
+        // === 1 & 2. UNIFIED ACTIVE ON-SITE & DAILY STATS (100% consistent with Desktop!) ===
         var activeMap = {};
         var activeRecMap = {};
-
-        att.filter(function (a) { return a.ts >= rollingStart; })
-            .sort(function (a, b) { return a.ts - b.ts; })
-            .forEach(function (r) { activeMap[r.nid] = r.status; activeRecMap[r.nid] = r; });
-
         var activeCount = 0;
         var activeNids = [];
-        Object.keys(activeMap).forEach(function (nid) {
-            if (activeMap[nid] === 'datang' || activeMap[nid] === 'break_in') {
-                activeCount++;
-                activeNids.push(nid);
-            }
-        });
+        var cntLate = 0, cntOntime = 0;
+        var lateNids = [], ontimeNids = [];
 
-        // Cache for click handlers
+        if (typeof window.computeDashboardLiveStats === 'function') {
+            var unified = window.computeDashboardLiveStats();
+            unified.activeSiteList.forEach(function (r) {
+                activeMap[r.nid] = r.status;
+                activeRecMap[r.nid] = r;
+                activeNids.push(r.nid);
+            });
+            activeCount = activeNids.length;
+            unified.lateList.forEach(function (r) { lateNids.push(r.nid); });
+            unified.ontimeList.forEach(function (r) { ontimeNids.push(r.nid); });
+            cntLate = lateNids.length;
+            cntOntime = ontimeNids.length;
+        } else {
+            var now = Date.now();
+            var rollingStart = now - (24 * 60 * 60 * 1000);
+            att.filter(function (a) { return a && !a.isGhost && a.ts >= rollingStart && a.ts <= now + 300000; })
+                .sort(function (a, b) { return a.ts - b.ts; })
+                .forEach(function (r) { activeMap[r.nid] = r.status; activeRecMap[r.nid] = r; });
+
+            Object.keys(activeMap).forEach(function (nid) {
+                if (activeMap[nid] === 'datang' || activeMap[nid] === 'late' || activeMap[nid] === 'break_in') {
+                    activeCount++;
+                    activeNids.push(nid);
+                }
+            });
+
+            var sod = new Date(); sod.setHours(0, 0, 0, 0);
+            var sodMs = sod.getTime();
+            var todayDatang = att.filter(function (a) {
+                return a && !a.isGhost && a.ts >= sodMs && (a.status === 'datang' || a.status === 'late');
+            });
+
+            // Sort ASCENDING so we strictly evaluate the EARLIEST arrival per employee!
+            var seen = {};
+            todayDatang.sort(function (a, b) { return a.ts - b.ts; });
+            todayDatang.forEach(function (r) {
+                if (!seen[r.nid]) {
+                    seen[r.nid] = true;
+                    var emp = empMap[r.nid];
+                    var eff = emp ? (window.effectiveShiftFor ? window.effectiveShiftFor(emp, new Date(r.ts)) : emp.shift) : r.shift;
+                    var isLate = (window.calculateLateStatus && emp && eff && eff !== 'OFF')
+                        ? !!window.calculateLateStatus(emp, r.ts, eff)
+                        : (!!r.late || r.status === 'late');
+                    if (isLate) { cntLate++; lateNids.push(r.nid); }
+                    else { cntOntime++; ontimeNids.push(r.nid); }
+                }
+            });
+        }
+
         _lastActiveNids = activeNids;
         _lastAttMap = activeRecMap;
+        _lastLateNids = lateNids;
+        _lastOntimeNids = ontimeNids;
 
         var heroEl = document.getElementById('heroActiveCount_v2') || document.getElementById('heroActiveCount');
         if (heroEl) heroEl.textContent = activeCount;
-
-        // === 2. DAILY STATS ===
-        var sod = new Date(); sod.setHours(0, 0, 0, 0);
-        var sodMs = sod.getTime();
-
-        var todayDatang = att.filter(function (a) {
-            return a.ts >= sodMs && a.status === 'datang';
-        });
-
-        var cntLate = 0, cntOntime = 0;
-        var seen = {};
-        var lateNids = [], ontimeNids = [];
-
-        todayDatang.sort(function (a, b) { return b.ts - a.ts; });
-        todayDatang.forEach(function (r) {
-            if (!seen[r.nid]) {
-                seen[r.nid] = true;
-                var emp = empMap[r.nid];
-                var eff = emp ? (window.effectiveShiftFor ? window.effectiveShiftFor(emp, new Date(r.ts)) : emp.shift) : r.shift;
-                var isLate = false;
-                if (window.calculateLateStatus) {
-                    isLate = window.calculateLateStatus(emp, r.ts, eff);
-                } else {
-                    isLate = !!r.late;
-                }
-                if (isLate) { cntLate++; lateNids.push(r.nid); }
-                else { cntOntime++; ontimeNids.push(r.nid); }
-            }
-        });
-
-        // Cache for click handlers
-        _lastLateNids = lateNids;
-        _lastOntimeNids = ontimeNids;
 
         var total = cntLate + cntOntime;
         var rate = total ? Math.round((cntOntime / total) * 100) : 0;
@@ -562,79 +568,82 @@
             return;
         }
 
-        var now = new Date();
-        var sod = new Date(); sod.setHours(0, 0, 0, 0);
-        var sodMs = sod.getTime();
-        var shiftEnd = parseTodayHM(shifts.DAYTIME.end);
-        var shiftStart = parseTodayHM(shifts.DAYTIME.start);
-        if (shiftEnd < shiftStart) shiftEnd.setDate(shiftEnd.getDate() + 1);
-
-        var todayAtt = att.filter(function (a) { return a.ts >= sodMs; });
         var results = [];
+        if (typeof window.getOvertimeData === 'function') {
+            results = window.getOvertimeData().map(function (r) {
+                return {
+                    nid: r.nid,
+                    name: r.name,
+                    job: r.title || '-',
+                    company: r.company || '-',
+                    isLive: r.isLive,
+                    duration: r.desc,
+                    durationMs: r.durationMs,
+                    shiftEnd: r.shiftEnd,
+                    time: r.timeInStr || '-',
+                    outTime: r.actualOut || '-'
+                };
+            });
+        } else {
+            var now = new Date();
+            var sod = new Date(); sod.setHours(0, 0, 0, 0);
+            var sodMs = sod.getTime();
+            var shiftEnd = parseTodayHM(shifts.DAYTIME.end);
+            var shiftStart = parseTodayHM(shifts.DAYTIME.start);
+            if (shiftEnd < shiftStart) shiftEnd.setDate(shiftEnd.getDate() + 1);
 
-        emps.forEach(function (emp) {
-            // Only Daytime employees
-            var isDaytime = (emp.shift === 'DAYTIME') ||
-                (emp.shift && emp.shift.toLowerCase().indexOf('day') >= 0);
+            var todayAtt = att.filter(function (a) { return a && !a.isGhost && a.ts >= sodMs; })
+                .sort(function (a, b) { return a.ts - b.ts; });
 
-            // Check effectiveShiftFor if available
-            if (window.effectiveShiftFor) {
-                var eff = window.effectiveShiftFor(emp, now);
-                if (eff && eff !== 'OFF' && eff !== 'DAYTIME') isDaytime = false;
-                if ((!eff || eff === 'OFF') && isDaytime) { /* keep */ }
-            }
-
-            if (!isDaytime) return;
-
-            // Find 'datang' record today
-            var came = null;
-            for (var i = 0; i < todayAtt.length; i++) {
-                if (todayAtt[i].nid === emp.nid && todayAtt[i].status === 'datang') {
-                    came = todayAtt[i]; break;
+            emps.forEach(function (emp) {
+                if (String(emp.status || '').toLowerCase() === 'non-aktif') return;
+                var isDaytime = (emp.shift === 'DAYTIME') || (emp.shift && emp.shift.toLowerCase().indexOf('day') >= 0);
+                if (window.effectiveShiftFor) {
+                    var eff = window.effectiveShiftFor(emp, now);
+                    if (eff && eff !== 'OFF' && eff !== 'DAYTIME') isDaytime = false;
                 }
-            }
-            if (!came) return;
+                if (!isDaytime) return;
 
-            // Find 'pulang' after 'datang'
-            var left = null;
-            for (var j = 0; j < todayAtt.length; j++) {
-                if (todayAtt[j].nid === emp.nid && todayAtt[j].status === 'pulang' && todayAtt[j].ts > came.ts) {
-                    left = todayAtt[j]; break;
+                var came = null;
+                for (var i = 0; i < todayAtt.length; i++) {
+                    if (todayAtt[i].nid === emp.nid && (todayAtt[i].status === 'datang' || todayAtt[i].status === 'late')) {
+                        came = todayAtt[i]; break;
+                    }
                 }
-            }
+                if (!came) return;
 
-            var otMs = 0;
-            var isLive = !left;
-
-            if (isLive) {
-                if (now.getTime() > shiftEnd.getTime()) {
-                    otMs = now.getTime() - shiftEnd.getTime();
+                var left = null;
+                for (var j = 0; j < todayAtt.length; j++) {
+                    if (todayAtt[j].nid === emp.nid && todayAtt[j].status === 'pulang' && todayAtt[j].ts > came.ts) {
+                        left = todayAtt[j]; // pick LATEST pulang
+                    }
                 }
-            } else {
-                if (left.ts > shiftEnd.getTime()) {
-                    otMs = left.ts - shiftEnd.getTime();
+
+                var otMs = 0;
+                var isLive = !left;
+                if (isLive) { if (now.getTime() > shiftEnd.getTime()) otMs = now.getTime() - shiftEnd.getTime(); }
+                else if (left.ts > shiftEnd.getTime()) { otMs = left.ts - shiftEnd.getTime(); }
+
+                var otMins = Math.floor(otMs / 60000);
+                if (otMins >= 1 && otMins <= 720) {
+                    var h = Math.floor(otMins / 60);
+                    var m = otMins % 60;
+                    results.push({
+                        nid: emp.nid,
+                        name: emp.name,
+                        job: emp.title || emp.job || '-',
+                        company: emp.company || '-',
+                        isLive: isLive,
+                        duration: h > 0 ? (m > 0 ? h + 'j ' + m + 'm' : h + 'j') : m + 'm',
+                        durationMs: otMs,
+                        shiftEnd: shifts.DAYTIME.end,
+                        time: came ? formatTime(came.ts) : '-',
+                        outTime: left ? formatTime(left.ts) : '-'
+                    });
                 }
-            }
-
-            if (otMs > OT_THRESHOLD_MS) {
-                var h = Math.floor(otMs / 3600000);
-                var m = Math.floor((otMs % 3600000) / 60000);
-                results.push({
-                    nid: emp.nid,
-                    name: emp.name,
-                    job: emp.job || '-',
-                    company: emp.company || '-',
-                    isLive: isLive,
-                    duration: h + 'j ' + m + 'm',
-                    durationMs: otMs,
-                    shiftEnd: shifts.DAYTIME.end,
-                    time: came ? formatTime(came.ts) : '-',
-                    outTime: left ? formatTime(left.ts) : '-'
-                });
-            }
-        });
-
-        results.sort(function (a, b) { return b.durationMs - a.durationMs; });
+            });
+            results.sort(function (a, b) { return b.durationMs - a.durationMs; });
+        }
         _lastOvertimeList = results;
 
         if (results.length > 0) {

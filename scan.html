@@ -3,217 +3,338 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" />
-  <title>Digital Twin Scanner Interface</title>
+  <title>AMAN-S • Digital Twin Scanner Interface — PT PLN Nusantara Power Services</title>
 
   <!-- CSS & Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="scan-styles.css?v=perf_v3" />
-  
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="scan-styles.css?v=perf_v5" />
+
   <!-- Supabase & SweetAlert2 (non-blocking defer; XLSX dimuat on-demand saat unduh laporan) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11" defer></script>
 </head>
 <body>
 
-  <!-- Overlay untuk Foto Karyawan -->
-  <div id="employeePhotoOverlay">
-    <img id="overlayPhoto" class="emp-photo" src="assets/no-photo.svg" alt="Foto">
-    <div id="overlayName" class="emp-name">NAMA KARYAWAN</div>
-    <div id="overlayStatus" class="emp-status">MASUK - TEPAT WAKTU</div>
+  <!-- Overlay Konfirmasi Scan Karyawan (Foto, Nama, Jabatan & Status Jelas) -->
+  <div id="scanOverlayBackdrop" aria-hidden="true"></div>
+  <div id="employeePhotoOverlay" role="status" aria-live="polite">
+    <div class="overlay-accent-bar" id="overlayAccentBar"></div>
+    <div class="overlay-card-grid">
+      <div class="overlay-photo-col">
+        <div class="overlay-photo-frame" id="overlayPhotoFrame">
+          <img id="overlayPhoto" class="emp-photo" src="assets/no-photo.svg" alt="Foto Karyawan">
+        </div>
+      </div>
+      <div class="overlay-info-col">
+        <div class="overlay-brand-row">
+          <span class="overlay-brand-tag">AMAN-S • PLN NPS</span>
+          <span class="overlay-scan-time" id="overlayTime">--:--:-- WITA</span>
+        </div>
+        <div id="overlayName" class="emp-name">NAMA KARYAWAN</div>
+        <div class="emp-title-row">
+          <span class="emp-title-label">JABATAN</span>
+          <span id="overlayTitle" class="emp-title">-</span>
+        </div>
+        <div id="overlayMeta" class="emp-meta-grid">
+          <div class="emp-meta-chip">
+            <span class="meta-k">NID</span>
+            <span class="meta-v" id="overlayNid">-</span>
+          </div>
+          <div class="emp-meta-chip">
+            <span class="meta-k">Perusahaan</span>
+            <span class="meta-v" id="overlayCompany">-</span>
+          </div>
+          <div class="emp-meta-chip">
+            <span class="meta-k">Shift</span>
+            <span class="meta-v" id="overlayShift">-</span>
+          </div>
+        </div>
+        <div id="overlayStatus" class="emp-status">MASUK - TEPAT WAKTU</div>
+      </div>
+    </div>
+    <div class="overlay-progress-track">
+      <div class="overlay-progress-bar" id="overlayProgressBar"></div>
+    </div>
   </div>
 
   <div class="dashboard-container">
-    
-    <!-- HEADER -->
+
+    <!-- HEADER KORPORAT PLN NPS -->
     <header class="header">
       <div class="header-left">
-        <img src="assets/LOGO PLN NP SERVICES - FIN.png" alt="PLN NPS" class="header-logo" onerror="this.src='assets/AMAN-S-Logo.jpg'">
+        <div class="header-logo-wrap">
+          <img src="assets/LOGO PLN NP SERVICES - FIN.png" alt="PT PLN Nusantara Power Services" class="header-logo" onerror="this.src='assets/AMAN-S-Logo.jpg'">
+        </div>
         <div class="header-title-box">
-          <div class="header-title">PLN NPS AMAN-S Digital Twin Interface v3.1</div>
-          <div class="header-subtitle" id="currentDateStr">Selasa, 18 Juni 2026</div>
+          <div class="header-title-row">
+            <span class="header-title">PLN NPS AMAN-S Scanner</span>
+            <span class="header-ver-badge">v3.2</span>
+          </div>
+          <div class="header-subtitle">
+            <span id="currentDateStr">Memuat tanggal...</span>
+            <span class="header-sep">•</span>
+            <span>Unit PLTU Ampana</span>
+          </div>
         </div>
       </div>
-      
+
       <div class="header-center">
-        <div class="clock" id="liveClock">10:43:01 WIB</div>
-        <div class="live-badge">Live Update</div>
+        <div class="clock" id="liveClock">--:--:-- WITA</div>
+        <div class="live-badge" id="liveStatusBadge">Live Update</div>
       </div>
 
       <div class="header-right">
-        <button id="btnMainMenu" class="btn-nav-action btn-nav-success" onclick="window.location.href='index.html?route=dashboard'">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <button id="btnMainMenu" class="btn-nav-action btn-nav-success" onclick="window.location.href='index.html?route=dashboard'" title="Kembali ke Dashboard Utama">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
             <polyline points="9 22 9 12 15 12 15 22"></polyline>
           </svg>
-          Ke Menu Utama
+          <span>Menu Utama</span>
         </button>
-        <button id="btnDownloadReport" class="btn-nav-action btn-nav-primary" onclick="downloadTodayScanReport()">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+
+        <button id="btnDownloadReport" class="btn-nav-action btn-nav-primary" onclick="downloadTodayScanReport()" title="Unduh Laporan Absensi & Logistik Hari Ini (Excel)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
             <line x1="12" y1="15" x2="12" y2="3"></line>
           </svg>
-          Unduh Laporan Hari Ini
+          <span>Unduh Hari Ini</span>
         </button>
-        <div class="admin-profile" id="btnLogoutScan" onclick="logoutScan()" title="Keluar dari Scanner">
-          <div class="admin-text">
-            <div class="admin-name">Log Out</div>
-            <div class="admin-role">Keluar Scanner</div>
-          </div>
-          <div class="admin-avatar">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+
+        <button type="button" class="admin-profile" id="btnLogoutScan" onclick="logoutScan()" title="Keluar dari Mode Scanner">
+          <span class="admin-text">
+            <span class="admin-name">Keluar</span>
+            <span class="admin-role">Scanner</span>
+          </span>
+          <span class="admin-avatar" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
               <polyline points="16 17 21 12 16 7"></polyline>
               <line x1="21" y1="12" x2="9" y2="12"></line>
             </svg>
-          </div>
-        </div>
+          </span>
+        </button>
       </div>
     </header>
 
-    <!-- STATS ROW -->
+    <!-- STATS ROW (4 KPI AKURAT 100% — SELARAS DASHBOARD UTAMA) -->
     <div class="stats-grid">
-      <div class="stat-card blue">
-        <div class="stat-title">TOTAL KARYAWAN</div>
-        <div class="stat-value" id="statTotalEmp">0</div>
+      <div class="stat-card blue" title="Total karyawan berstatus aktif">
+        <div class="stat-top">
+          <span class="stat-title">TOTAL KARYAWAN</span>
+          <span class="stat-pill pill-blue">Aktif</span>
+        </div>
+        <div class="stat-bottom">
+          <div class="stat-value" id="statTotalEmp">0</div>
+          <div class="stat-sub" id="statTotalSub">Terdaftar aktif</div>
+        </div>
       </div>
-      <div class="stat-card green">
-        <div class="stat-title">AKTIF DI SITE</div>
-        <div class="stat-value" id="statActiveSite">0</div>
+
+      <div class="stat-card green is-clickable" id="cardStatActive" title="Klik untuk melihat daftar personel Aktif di Site (Rolling 24 Jam)">
+        <div class="stat-top">
+          <span class="stat-title">AKTIF DI SITE</span>
+          <span class="stat-pill pill-green">• Live 24j</span>
+        </div>
+        <div class="stat-bottom">
+          <div class="stat-value" id="statActiveSite">0</div>
+          <div class="stat-sub" id="statActiveSub">Izin: 0 • Pulang: 0</div>
+        </div>
       </div>
-      <div class="stat-card orange">
-        <div class="stat-title">HADIR TEPAT WAKTU</div>
-        <div class="stat-value" id="statOntime">0</div>
+
+      <div class="stat-card orange is-clickable" id="cardStatOntime" title="Klik untuk melihat daftar karyawan Tepat Waktu hari ini (1 kedatangan/NID)">
+        <div class="stat-top">
+          <span class="stat-title">HADIR TEPAT WAKTU</span>
+          <span class="stat-pill pill-emerald">Hari Ini</span>
+        </div>
+        <div class="stat-bottom">
+          <div class="stat-value" id="statOntime">0</div>
+          <div class="stat-sub" id="statOntimeSub">0% dari hadir hari ini</div>
+        </div>
       </div>
-      <div class="stat-card red">
-        <div class="stat-title">TERLAMBAT</div>
-        <div class="stat-value" id="statLate">0</div>
+
+      <div class="stat-card red is-clickable" id="cardStatLate" title="Klik untuk melihat daftar karyawan Terlambat hari ini (1 kedatangan/NID)">
+        <div class="stat-top">
+          <span class="stat-title">TERLAMBAT</span>
+          <span class="stat-pill pill-red">Alert</span>
+        </div>
+        <div class="stat-bottom">
+          <div class="stat-value" id="statLate">0</div>
+          <div class="stat-sub" id="statLateSub">0% tingkat keterlambatan</div>
+        </div>
       </div>
     </div>
 
     <!-- MAIN MIDDLE GRID -->
     <div class="main-grid">
-      
-      <!-- RADAR & SCAN AREA (Kiri) -->
-      <div class="panel scan-radar-panel">
-        <div class="panel-title">
-          <span>Scanner Barcode & Node Perusahaan</span>
-          <span style="font-size: 0.75rem; font-weight: 600; color: var(--pln-blue-main); text-transform: uppercase;">Digital Twin Radar</span>
-        </div>
-        <div class="radar-wrapper">
-          <div class="radar-container" id="radarContainer">
-            <div class="radar-bg"></div>
-            
-            <div class="scan-box-wrapper">
-              <h3>Scan Barcode / NID</h3>
-              <input type="text" id="scanInput" class="scan-input" placeholder="Tap ID Card disini..." autocomplete="off" autofocus />
-            </div>
 
-            <!-- Company Nodes (Will be injected by JS) -->
+      <!-- RADAR & SCAN AREA (Kiri) -->
+      <section class="panel scan-radar-panel">
+        <div class="panel-title">
+          <div class="panel-title-left">
+            <span class="panel-dot"></span>
+            <span>Scanner Barcode &amp; Node Perusahaan</span>
+          </div>
+          <div class="panel-title-right">
+            <span class="panel-count-pill" id="radarActiveCompBadge">0 Perusahaan</span>
+            <span class="panel-tag-cyan">Digital Twin Radar</span>
           </div>
         </div>
-      </div>
+
+        <div class="radar-wrapper">
+          <div class="radar-container" id="radarContainer">
+            <div class="radar-ring ring-outer" aria-hidden="true"></div>
+            <div class="radar-ring ring-inner" aria-hidden="true"></div>
+            <div class="radar-bg" aria-hidden="true"></div>
+
+            <div class="scan-box-wrapper" id="scanBoxCard">
+              <div class="scan-ready-badge" id="scanReadyBadge">
+                <span class="scan-ready-dot"></span>
+                <span>SIAP SCAN • AUTO-FOCUS</span>
+              </div>
+              <h3>Scan Barcode / NID</h3>
+              <div class="scan-input-wrap">
+                <input type="text" id="scanInput" class="scan-input" placeholder="Tap ID Card di sini..." autocomplete="off" autofocus />
+              </div>
+              <div class="scan-hint-line" id="scanFeedbackLine">Siap terima scan barcode atau ketik NID</div>
+            </div>
+
+            <!-- Company Nodes (Injected collision-free by JS) -->
+            <div class="radar-nodes-layer" id="radarNodesLayer"></div>
+          </div>
+        </div>
+      </section>
 
       <!-- FORM & NOTIF AREA (Kanan) -->
       <div class="right-column">
-        <div class="panel manual-form-panel">
-          <div class="panel-title">Form Data Karyawan (Manual)</div>
-          <div class="input-group">
-            <label>NID / ID Karyawan</label>
-            <input type="text" id="manualNid" class="input-control" placeholder="Masukkan NID">
+        <section class="panel manual-form-panel">
+          <div class="panel-title">
+            <span>Form Data Karyawan (Manual)</span>
+            <span class="panel-tag-muted">Input Alternatif</span>
           </div>
-          <div class="input-group">
-            <label>Tipe Transaksi</label>
-            <select id="manualType" class="input-control">
-              <option value="absen">Absen (Masuk / Pulang)</option>
-              <option value="ijin">Ijin (Keluar / Istirahat)</option>
-            </select>
-          </div>
-          <div class="input-group" style="display: flex; gap: 10px;">
-            <div style="flex: 1;">
-              <label>Nama</label>
-              <input type="text" id="manualName" class="input-control" placeholder="- Otomatis -" readonly style="background: rgba(0, 0, 0, 0.04); cursor: not-allowed;">
-            </div>
-            <div style="flex: 1;">
-              <label>Shift</label>
-              <select id="manualShift" class="input-control">
-                <option value="">- Otomatis -</option>
-                <option value="Daytime">Daytime</option>
-                <option value="Group A">Group A</option>
-                <option value="Group B">Group B</option>
-                <option value="Group C">Group C</option>
-                <option value="Group D">Group D</option>
-              </select>
-            </div>
-          </div>
-          <button id="btnManualSubmit" class="btn-manual-submit">Submit Manual</button>
-        </div>
 
-        <div class="panel notif-panel">
-          <div class="panel-title" style="color: var(--danger); margin-bottom: 8px;">Notifikasi Penting ⚠️</div>
+          <div class="manual-form-body">
+            <div class="form-row-2">
+              <div class="input-group">
+                <label for="manualNid">NID / ID Karyawan</label>
+                <input type="text" id="manualNid" class="input-control" placeholder="Masukkan NID..." autocomplete="off">
+              </div>
+              <div class="input-group">
+                <label for="manualType">Tipe Transaksi</label>
+                <select id="manualType" class="input-control">
+                  <option value="absen">Absen (Masuk / Pulang)</option>
+                  <option value="ijin">Ijin (Keluar / Istirahat)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="input-group">
+                <label for="manualName">Nama Karyawan</label>
+                <input type="text" id="manualName" class="input-control input-readonly" placeholder="- Otomatis -" readonly>
+              </div>
+              <div class="input-group">
+                <label for="manualShift">Grup / Shift</label>
+                <select id="manualShift" class="input-control">
+                  <option value="">- Otomatis -</option>
+                  <option value="Daytime">Daytime</option>
+                  <option value="Group A">Group A</option>
+                  <option value="Group B">Group B</option>
+                  <option value="Group C">Group C</option>
+                  <option value="Group D">Group D</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="manualTypeInfoSlot"></div>
+
+            <button id="btnManualSubmit" class="btn-manual-submit" type="button">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+              <span>Submit Manual</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel notif-panel">
+          <div class="panel-title notif-title">
+            <span>Notifikasi Penting</span>
+            <span class="panel-tag-danger" id="notifCountBadge">K3L Info</span>
+          </div>
           <div id="notifArea" class="notif-scroll">
-            <!-- Notif Items injected by JS -->
-            <div style="padding: 8px 12px; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 8px; font-size: 0.8rem; color: #7f1d1d;">
-              <b style="color: var(--danger);">INFO:</b> Jangan lupa tap pulang saat selesai shift.
+            <div class="notif-item notif-warn">
+              <b>INFO:</b> Jangan lupa tap pulang saat selesai shift.
             </div>
           </div>
-        </div>
+        </section>
       </div>
 
     </div>
 
-    <!-- BOTTOM GRID (Tabel Log & Kalender) -->
+    <!-- BOTTOM GRID (3 Panel Live) -->
     <div class="bottom-grid">
-      
+
       <!-- Tabel Log 1 -->
-      <div class="panel">
-        <div class="panel-title">Attendance & Shift Log</div>
-        <div class="table-wrapper">
+      <section class="panel">
+        <div class="panel-title">
+          <div class="panel-title-left">
+            <span>Attendance &amp; Shift Log</span>
+            <span class="panel-count-pill" id="logAttCount">0</span>
+          </div>
+          <button type="button" class="scroll-toggle-btn" id="btnToggleScanScroll" title="Jeda / Jalankan Animasi Gulir" aria-label="Toggle Auto Scroll">⏸</button>
+        </div>
+        <div class="table-wrapper" id="wrapAttendance">
           <table class="custom-table" id="tableAttendance">
             <thead>
               <tr>
-                <th>Waktu</th>
-                <th>Status</th>
+                <th style="width: 62px;">Waktu</th>
+                <th style="width: 92px;">Status</th>
                 <th>Nama</th>
                 <th>Perusahaan</th>
               </tr>
             </thead>
-            <tbody>
-              <!-- Injected by JS -->
-            </tbody>
+            <tbody></tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      <!-- Kalender / Info Live Stream (Sesuai Referensi) -->
-      <div class="panel">
-        <div class="panel-title">Live Updates</div>
-        <div class="table-wrapper" id="liveUpdatesArea" style="display: flex; flex-direction: column; gap: 10px;">
-           <!-- Injected by JS -->
+      <!-- Live Updates -->
+      <section class="panel">
+        <div class="panel-title">
+          <div class="panel-title-left">
+            <span>Live Updates</span>
+            <span class="panel-count-pill" id="liveNewsCount">0</span>
+          </div>
+          <span class="panel-tag-muted">Informasi</span>
         </div>
-      </div>
+        <div class="table-wrapper live-updates-list" id="liveUpdatesArea"></div>
+      </section>
 
-      <!-- Tabel Aktivitas -->
-      <div class="panel">
-        <div class="panel-title">Log Aktivitas Terbaru</div>
-        <div class="table-wrapper">
+      <!-- Tabel Aktivitas & Ketepatan -->
+      <section class="panel">
+        <div class="panel-title">
+          <div class="panel-title-left">
+            <span>Log Aktivitas Terbaru</span>
+            <span class="panel-count-pill" id="logActCount">0</span>
+          </div>
+          <span class="panel-tag-muted">Hari Ini</span>
+        </div>
+        <div class="table-wrapper" id="wrapActivity">
           <table class="custom-table" id="tableActivity">
             <thead>
               <tr>
-                <th>Waktu</th>
-                <th>NID</th>
+                <th style="width: 56px;">Waktu</th>
+                <th style="width: 90px;">NID</th>
                 <th>Nama</th>
-                <th>Ket.</th>
+                <th style="width: 126px;">Ket.</th>
               </tr>
             </thead>
-            <tbody>
-              <!-- Injected by JS -->
-            </tbody>
+            <tbody></tbody>
           </table>
         </div>
-      </div>
+      </section>
 
     </div>
 
@@ -221,48 +342,44 @@
 
   <!-- Scripts -->
   <script src="config.local.js" defer></script>
-  <script src="js/db.js?v=perf_v2" defer></script>
+  <script src="js/db.js?v=perf_v5" defer></script>
   <script>
     // Pastikan user sudah login & memiliki hak akses (reuse single client instance)
     document.addEventListener('DOMContentLoaded', () => {
       const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-      
+
       if (window.supabase && window.SA_SUPABASE_URL) {
-          const sbClient = window.sb || window.supabase.createClient(window.SA_SUPABASE_URL, window.SA_SUPABASE_ANON, {
-              auth: { storage: window.sessionStorage }
-          });
-          window.sb = sbClient;
-          sbClient.auth.getSession().then(({data}) => {
-              if (!data.session) {
-                  if (!isLocal) {
-                      window.location.replace('login.html?redirect=scan.html');
-                  } else {
-                      if (!sessionStorage.getItem('SA_USER_ROLE')) {
-                          sessionStorage.setItem('SA_USER_ROLE', 'admin');
-                      }
-                  }
-              } else {
-                  const role = data.session.user?.user_metadata?.role || 'admin';
-                  sessionStorage.setItem('SA_USER_ROLE', role);
-                  
-                  // Batasi akses scanner hanya untuk admin dan security
-                  if (role !== 'admin' && role !== 'security') {
-                      alert('Akses Ditolak: Role Anda tidak diizinkan menggunakan halaman scanner.');
-                      window.location.replace('index.html?route=inventory');
-                  }
-              }
-          });
-      } else {
-          if (!isLocal) {
+        const sbClient = window.sb || window.supabase.createClient(window.SA_SUPABASE_URL, window.SA_SUPABASE_ANON, {
+          auth: { storage: window.sessionStorage }
+        });
+        window.sb = sbClient;
+        sbClient.auth.getSession().then(({ data }) => {
+          if (!data.session) {
+            if (!isLocal) {
               window.location.replace('login.html?redirect=scan.html');
+            } else if (!sessionStorage.getItem('SA_USER_ROLE')) {
+              sessionStorage.setItem('SA_USER_ROLE', 'admin');
+            }
           } else {
-              if (!sessionStorage.getItem('SA_USER_ROLE')) {
-                  sessionStorage.setItem('SA_USER_ROLE', 'admin');
-              }
+            const role = data.session.user?.user_metadata?.role || 'admin';
+            sessionStorage.setItem('SA_USER_ROLE', role);
+
+            // Batasi akses scanner hanya untuk admin dan security
+            if (role !== 'admin' && role !== 'security') {
+              alert('Akses Ditolak: Role Anda tidak diizinkan menggunakan halaman scanner.');
+              window.location.replace('index.html?route=inventory');
+            }
           }
+        });
+      } else {
+        if (!isLocal) {
+          window.location.replace('login.html?redirect=scan.html');
+        } else if (!sessionStorage.getItem('SA_USER_ROLE')) {
+          sessionStorage.setItem('SA_USER_ROLE', 'admin');
+        }
       }
     });
   </script>
-  <script src="scan_logic.js?v=perf_v2" defer></script>
+  <script src="scan_logic.js?v=perf_v5" defer></script>
 </body>
 </html>

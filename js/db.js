@@ -243,18 +243,41 @@ async function delInventory(id) {
 
 // === SHIFTS & SCHEDULE ===
 async function pushShifts() {
+    requireOnline('pushShifts');
+    const client = window.sb || sb;
+    const shiftMap = window.shifts || {};
+    const rows = Object.entries(shiftMap)
+        .filter(([code, def]) => code && def && def.start && def.end)
+        .map(([code, def]) => ({
+            code: String(code).trim(),
+            start_time: String(def.start).trim(),
+            end_time: String(def.end).trim()
+        }));
+
+    if (rows.length > 0) {
+        const { error } = await client.from('shifts').upsert(rows, { onConflict: 'code' });
+        if (error) {
+            console.error('pushShifts (shifts table) error:', error);
+            throw error;
+        }
+    }
+
+    // Best-effort legacy backup to settings table (non-fatal if table/RLS differs)
     try {
-        if (!(window.sb || sb)) return;
-        await (window.sb || sb).from('settings').upsert({ key: 'shifts', value: window.shifts }, { onConflict: 'key' });
-    } catch (err) {
-        console.error('pushShifts error:', err);
+        await client.from('settings').upsert({ key: 'shifts', value: shiftMap }, { onConflict: 'key' });
+    } catch (e) {
+        console.warn('Legacy settings shift backup skipped:', e?.message || e);
     }
 }
 
 async function pushSched(monthId) {
     try {
-        if (!(window.sb || sb) || !monthId) return;
-        const { error } = await (window.sb || sb).from('shift_monthly').upsert({ month: monthId, data: window.sched[monthId] }, { onConflict: 'month' });
+        requireOnline('pushSched');
+        if (!monthId) return;
+        const { error } = await (window.sb || sb).from('shift_monthly').upsert(
+            { month: monthId, data: (window.sched && window.sched[monthId]) ? window.sched[monthId] : {} },
+            { onConflict: 'month' }
+        );
         if (error) throw error;
     } catch (err) {
         console.error('pushSched error:', err);
@@ -262,35 +285,74 @@ async function pushSched(monthId) {
     }
 }
 
-// === PULL ALL (Server sebagai sumber kebenaran — Parallel Fetch untuk kecepatan) ===
+// === PAGINATED QUERY HELPER (BYPASSES SUPABASE 1,000-ROW LIMIT) ===
+async function fetchAllTablePages(client, table, selectCols, buildQuery) {
+    const PAGE = 1000;
+    let all = [];
+    let from = 0;
+    while (true) {
+        let q = client.from(table).select(selectCols || '*');
+        if (typeof buildQuery === 'function') q = buildQuery(q);
+        const { data, error } = await q.range(from, from + PAGE - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        all = all.concat(data);
+        if (data.length < PAGE) break;
+        from += PAGE;
+        if (from >= 25000) break; // safety guard
+    }
+    return all;
+}
+window.fetchAllTablePages = fetchAllTablePages;
+
+function parseDbTs(v) {
+    if (typeof v === 'number') return v;
+    if (typeof v === 'string') {
+        if (/^\d+$/.test(v)) return parseInt(v, 10);
+        if (v.includes('T') && !v.endsWith('Z') && !v.includes('+')) return new Date(v + 'Z').getTime();
+        const parsed = new Date(v).getTime();
+        return isNaN(parsed) ? Date.now() : parsed;
+    }
+    return Date.now();
+}
+
+function getLocalMonthKey(dt) {
+    const d = dt instanceof Date ? dt : new Date(dt);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+// === PULL ALL (Server sebagai sumber kebenaran — Parallel + Paginated untuk akurasi 100%) ===
 async function pullAll() {
     const client = window.sb || sb;
     if (!client) return;
 
+    const now = new Date();
     const since = Date.now() - (3 * 24 * 3600 * 1000);
-    const m = typeof monthKey !== 'undefined' ? monthKey(new Date()) : (new Date().toISOString().substring(0, 7));
+    const curMonth = typeof monthKey !== 'undefined' ? monthKey(now) : getLocalMonthKey(now);
+    const prevDay = new Date(now.getTime() - 24 * 3600 * 1000);
+    const prevMonth = typeof monthKey !== 'undefined' ? monthKey(prevDay) : getLocalMonthKey(prevDay);
+    const monthsNeeded = prevMonth !== curMonth ? [curMonth, prevMonth] : [curMonth];
 
-    // Tarik seluruh tabel secara paralel (1 round-trip, bukan 8 berurutan)
-    const [empRes, attRes, brkRes, newsRes, eduRes, invRes, shRes, scRes] = await Promise.all([
-        client.from('employees').select('*'),
-        client.from('attendance').select('*').gte('ts', since),
-        client.from('breaks').select('*').gte('ts', since),
-        client.from('news').select('*'),
-        client.from('education').select('*'),
-        client.from('inventory').select('*'),
+    // Tarik seluruh tabel secara paralel dengan paginasi penuh (bebas limit 1.000 baris)
+    const [emps, atts, brks, newsRes, eduRes, invs, shRes, scRes] = await Promise.all([
+        fetchAllTablePages(client, 'employees', 'nid, name, title, company, shift, photo, status', q => q.order('nid', { ascending: true })).catch(e => { console.error('pullAll employees:', e); return null; }),
+        fetchAllTablePages(client, 'attendance', '*', q => q.gte('ts', since).order('ts', { ascending: true })).catch(e => { console.error('pullAll attendance:', e); return null; }),
+        fetchAllTablePages(client, 'breaks', '*', q => q.gte('ts', since).order('ts', { ascending: true })).catch(e => { console.error('pullAll breaks:', e); return null; }),
+        client.from('news').select('*').order('ts', { ascending: false }),
+        client.from('education').select('*').order('ts', { ascending: false }),
+        fetchAllTablePages(client, 'inventory', '*', q => q.order('time_in', { ascending: false })).catch(e => { console.error('pullAll inventory:', e); return null; }),
         client.from('shifts').select('*'),
-        client.from('shift_monthly').select('*').eq('month', m).single()
+        client.from('shift_monthly').select('*').in('month', monthsNeeded)
     ]);
 
     // Employees
-    const emps = empRes?.data;
-    if (emps && emps.length > 0) {
+    if (Array.isArray(emps) && emps.length > 0) {
         window.employees = emps.map(x => ({
             nid: x.nid, name: x.name, title: x.title, company: x.company,
             shift: x.shift, photo: x.photo || '', status: x.status || 'Aktif'
         }));
         localStorage.setItem('SA_EMPLOYEES', JSON.stringify(window.employees));
-    } else if (emps && emps.length === 0) {
+    } else if (Array.isArray(emps) && emps.length === 0) {
         console.warn('pullAll: Data karyawan dari server kosong atau terfilter RLS.');
         const localEmps = JSON.parse(localStorage.getItem('SA_EMPLOYEES') || '[]');
         if (localEmps.length === 0) {
@@ -299,52 +361,33 @@ async function pullAll() {
         }
     }
 
-    // Attendance & Breaks (3 hari terakhir) - SERVER adalah sumber kebenaran
-    const atts = attRes?.data;
-    const brks = brkRes?.data;
+    // Attendance & Breaks (3 hari terakhir penuh) - SERVER adalah sumber kebenaran
+    if (atts || brks) {
+        const oldLocal = (window.attendance || []).filter(a => Number(a.ts) < since);
 
-    const parseSbTs = (v) => {
-        if (typeof v === 'number') return v;
-        if (typeof v === 'string') {
-            if (/^\d+$/.test(v)) return parseInt(v, 10);
-            if (v.includes('T') && !v.endsWith('Z') && !v.includes('+')) return new Date(v + 'Z').getTime();
-            return new Date(v).getTime();
-        }
-        return Date.now();
-    };
-
-    // Data lebih lama dari 3 hari diambil dari lokal (tidak dalam jangkauan server)
-    const oldLocal = (window.attendance || []).filter(a => a.ts < since);
-
-    let newAtts = [];
-    if (atts) {
-        newAtts = atts.map(x => ({
-            ts: parseSbTs(x.ts), status: x.status, nid: x.nid, name: x.name,
+        const newAtts = (atts || []).map(x => ({
+            ts: parseDbTs(x.ts), status: x.status, nid: x.nid, name: x.name,
             title: x.title, company: x.company, shift: x.shift,
             note: x.note, late: x.late, okShift: x.ok_shift
         }));
-    }
 
-    let newBreaks = [];
-    if (brks) {
-        newBreaks = brks.map(x => ({
-            ts: parseSbTs(x.ts), status: x.status, nid: x.nid, name: x.name,
+        const newBreaks = (brks || []).map(x => ({
+            ts: parseDbTs(x.ts), status: x.status, nid: x.nid, name: x.name,
             title: '', company: x.company, shift: '',
             note: (x.status === 'break_out' ? 'Izin Keluar / Istirahat' : 'Kembali Masuk'),
             late: false, okShift: true
         }));
-    }
 
-    // Server menang untuk data 3 hari terakhir - tidak ada merge dengan local
-    const serverTsSet = new Set([...newAtts, ...newBreaks].map(r => r.ts));
-    const filteredOld = oldLocal.filter(r => !serverTsSet.has(r.ts));
-    window.attendance = [...filteredOld, ...newAtts, ...newBreaks].sort((a, b) => a.ts - b.ts);
-    localStorage.setItem('SA_ATTENDANCE', JSON.stringify(window.attendance));
+        const serverKeySet = new Set([...newAtts, ...newBreaks].map(r => `${r.nid}_${r.ts}`));
+        const filteredOld = oldLocal.filter(r => !serverKeySet.has(`${r.nid}_${r.ts}`));
+        window.attendance = [...filteredOld, ...newAtts, ...newBreaks].sort((a, b) => a.ts - b.ts);
+        localStorage.setItem('SA_ATTENDANCE', JSON.stringify(window.attendance));
+    }
 
     // News - server sebagai sumber kebenaran
     const nws = newsRes?.data;
     if (nws) {
-        window.news = nws.map(x => ({ ts: x.ts, title: x.title, body: x.body, link: x.link }))
+        window.news = nws.map(x => ({ ts: parseDbTs(x.ts), title: x.title, body: x.body, link: x.link }))
                         .sort((a, b) => b.ts - a.ts);
         localStorage.setItem('SA_NEWS', JSON.stringify(window.news));
     }
@@ -352,14 +395,14 @@ async function pullAll() {
     // Education - server sebagai sumber kebenaran
     const edus = eduRes?.data;
     if (edus) {
-        const eduList = edus.map(x => ({ id: x.id, ts: x.ts, title: x.title, body: x.body, img: x.img }));
+        const eduList = edus.map(x => ({ id: x.id, ts: parseDbTs(x.ts), title: x.title, body: x.body, img: x.img }))
+                            .sort((a, b) => b.ts - a.ts);
         window.eduData = eduList;
         localStorage.setItem('SA_EDUCATION', JSON.stringify(eduList));
     }
 
     // Inventory - server sebagai sumber kebenaran
-    const invs = invRes?.data;
-    if (invs) {
+    if (Array.isArray(invs)) {
         window.inventoryData = invs.map(x => ({
             id: x.id, carrier: x.carrier, company: x.company, item: x.item,
             dest: x.dest, officer: x.officer, type: x.type,
@@ -382,24 +425,23 @@ async function pullAll() {
             DAYTIME: { start: '07:30', end: '16:00' }
         };
         const newShifts = { ...localSh };
-        // Migrate old DB keys (A/B/C/D) to new keys (P/S/M)
         const DB_KEY_MIGRATE = { A: 'P', B: 'S', C: 'M', D: 'P' };
         shRows.forEach(row => {
             const migratedKey = DB_KEY_MIGRATE[row.code] || row.code;
             newShifts[migratedKey] = { start: row.start_time, end: row.end_time };
         });
-        // Remove old keys if still present
         ['A', 'B', 'C', 'D'].forEach(k => delete newShifts[k]);
         window.shifts = newShifts;
         localStorage.setItem('SA_SHIFTS', JSON.stringify(window.shifts));
-        console.log('✅ Shifts loaded from dedicated table in db.js:', Object.keys(window.shifts));
     }
 
-    // Schedule (bulan ini)
-    const sc = scRes?.data;
-    if (sc && sc.data) {
+    // Schedule (bulan berjalan + bulan sebelumnya saat tanggal 1 untuk kontinuitas Shift Malam)
+    const scRows = scRes?.data;
+    if (Array.isArray(scRows) && scRows.length > 0) {
         window.sched = window.sched || {};
-        window.sched[m] = sc.data;
+        scRows.forEach(sc => {
+            if (sc && sc.month && sc.data) window.sched[sc.month] = sc.data;
+        });
         localStorage.setItem('SA_SHIFT_MONTHLY', JSON.stringify(window.sched));
     }
 
@@ -407,14 +449,14 @@ async function pullAll() {
     window.dispatchEvent(new Event('data:synced'));
 }
 
-// === REALTIME SUBSCRIPTION ===
+// === REALTIME SUBSCRIPTION (SELURUH TABEL UTAMA) ===
 let rtSubscription = null;
 
 function subscribeToRealtime() {
     const client = sb || window.sb;
     if (!client || rtSubscription) return;
 
-    console.log('📡 Memulai Realtime Subscription...');
+    console.log('📡 Memulai Realtime Subscription (Full Sync)...');
 
     rtSubscription = client.channel('public-db-changes')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' },
@@ -423,6 +465,16 @@ function subscribeToRealtime() {
             (payload) => handleRealtimeEvent(payload, 'breaks'))
         .on('postgres_changes', { event: '*', schema: 'public', table: 'inventory' },
             (payload) => handleRealtimeEvent(payload, 'inventory'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'employees' },
+            (payload) => handleRealtimeEvent(payload, 'employees'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'news' },
+            (payload) => handleRealtimeEvent(payload, 'news'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'education' },
+            (payload) => handleRealtimeEvent(payload, 'education'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'shifts' },
+            (payload) => handleRealtimeEvent(payload, 'shifts'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'shift_monthly' },
+            (payload) => handleRealtimeEvent(payload, 'shift_monthly'))
         .subscribe((status) => {
             console.log('Realtime Status:', status);
         });
@@ -436,19 +488,16 @@ function handleRealtimeEvent(payload, tableName) {
 }
 
 function normalizeRecord(row, tableName) {
-    const parseTs = (t) => {
-        if (typeof t === 'number') return t;
-        return new Date(t).getTime();
-    };
+    if (!row) return null;
     if (tableName === 'attendance') {
         return {
-            ts: parseTs(row.ts), status: row.status, nid: row.nid, name: row.name,
+            ts: parseDbTs(row.ts), status: row.status, nid: row.nid, name: row.name,
             title: row.title, company: row.company, shift: row.shift,
             note: row.note, late: row.late, okShift: row.ok_shift
         };
     } else if (tableName === 'breaks') {
         return {
-            ts: parseTs(row.ts), status: row.status, nid: row.nid, name: row.name,
+            ts: parseDbTs(row.ts), status: row.status, nid: row.nid, name: row.name,
             title: '', company: row.company, shift: '',
             note: (row.status === 'break_out' ? 'Izin Keluar / Istirahat' : 'Kembali Masuk'),
             late: false, okShift: true
@@ -460,19 +509,87 @@ function normalizeRecord(row, tableName) {
             timeIn: row.time_in, timeOut: row.time_out,
             photos: row.photos || []
         };
+    } else if (tableName === 'employees') {
+        return {
+            nid: row.nid, name: row.name, title: row.title, company: row.company,
+            shift: row.shift, photo: row.photo || '', status: row.status || 'Aktif'
+        };
+    } else if (tableName === 'news') {
+        return { ts: parseDbTs(row.ts), title: row.title, body: row.body, link: row.link };
+    } else if (tableName === 'education') {
+        return { id: row.id, ts: parseDbTs(row.ts), title: row.title, body: row.body, img: row.img };
     }
     return null;
 }
 
 function handleRealtimeInsert(newRow, tableName) {
     if (!newRow) return;
+
+    if (tableName === 'employees') {
+        if (!Array.isArray(window.employees)) window.employees = [];
+        const rec = normalizeRecord(newRow, 'employees');
+        if (!rec || !rec.nid) return;
+        const idx = window.employees.findIndex(e => String(e.nid) === String(rec.nid));
+        if (idx !== -1) window.employees[idx] = rec;
+        else window.employees.push(rec);
+        localStorage.setItem('SA_EMPLOYEES', JSON.stringify(window.employees));
+        window.dispatchEvent(new Event('data:synced'));
+        return;
+    }
+
+    if (tableName === 'news') {
+        if (!Array.isArray(window.news)) window.news = [];
+        const rec = normalizeRecord(newRow, 'news');
+        if (!rec) return;
+        const idx = window.news.findIndex(n => Number(n.ts) === Number(rec.ts));
+        if (idx !== -1) window.news[idx] = rec;
+        else window.news.push(rec);
+        window.news.sort((a, b) => Number(b.ts) - Number(a.ts));
+        localStorage.setItem('SA_NEWS', JSON.stringify(window.news));
+        window.dispatchEvent(new Event('data:synced'));
+        return;
+    }
+
+    if (tableName === 'education') {
+        if (!Array.isArray(window.eduData)) window.eduData = [];
+        const rec = normalizeRecord(newRow, 'education');
+        if (!rec) return;
+        const idx = window.eduData.findIndex(e => String(e.id) === String(rec.id));
+        if (idx !== -1) window.eduData[idx] = rec;
+        else window.eduData.push(rec);
+        window.eduData.sort((a, b) => Number(b.ts) - Number(a.ts));
+        localStorage.setItem('SA_EDUCATION', JSON.stringify(window.eduData));
+        window.dispatchEvent(new Event('data:synced'));
+        return;
+    }
+
+    if (tableName === 'shifts') {
+        if (!newRow.code) return;
+        const DB_KEY_MIGRATE = { A: 'P', B: 'S', C: 'M', D: 'P' };
+        const key = DB_KEY_MIGRATE[newRow.code] || newRow.code;
+        window.shifts = window.shifts || {};
+        window.shifts[key] = { start: newRow.start_time, end: newRow.end_time };
+        localStorage.setItem('SA_SHIFTS', JSON.stringify(window.shifts));
+        window.dispatchEvent(new Event('data:synced'));
+        return;
+    }
+
+    if (tableName === 'shift_monthly') {
+        if (!newRow.month || !newRow.data) return;
+        window.sched = window.sched || {};
+        window.sched[newRow.month] = newRow.data;
+        localStorage.setItem('SA_SHIFT_MONTHLY', JSON.stringify(window.sched));
+        window.dispatchEvent(new Event('data:synced'));
+        return;
+    }
+
     if (tableName === 'inventory') {
         if (!window.inventoryData) window.inventoryData = [];
         const rec = normalizeRecord(newRow, tableName);
         if (!rec) return;
-        const exists = window.inventoryData.some(a => a.id === rec.id);
-        if (exists) return;
-        window.inventoryData.push(rec);
+        const idx = window.inventoryData.findIndex(a => a.id === rec.id);
+        if (idx !== -1) window.inventoryData[idx] = rec;
+        else window.inventoryData.push(rec);
         window.inventoryData.sort((a, b) => new Date(b.timeIn || 0) - new Date(a.timeIn || 0));
         localStorage.setItem('SA_INVENTORY', JSON.stringify(window.inventoryData));
         window.dispatchEvent(new Event('data:synced'));
@@ -493,19 +610,8 @@ function handleRealtimeInsert(newRow, tableName) {
 
 function handleRealtimeUpdate(newRow, tableName) {
     if (!newRow) return;
-    if (tableName === 'inventory') {
-        if (!window.inventoryData) window.inventoryData = [];
-        const rec = normalizeRecord(newRow, tableName);
-        if (!rec) return;
-        const index = window.inventoryData.findIndex(a => a.id === rec.id);
-        if (index !== -1) {
-            window.inventoryData[index] = rec;
-            window.inventoryData.sort((a, b) => new Date(b.timeIn || 0) - new Date(a.timeIn || 0));
-            localStorage.setItem('SA_INVENTORY', JSON.stringify(window.inventoryData));
-            window.dispatchEvent(new Event('data:synced'));
-        } else {
-            handleRealtimeInsert(newRow, tableName);
-        }
+    if (['employees', 'news', 'education', 'shifts', 'shift_monthly', 'inventory'].includes(tableName)) {
+        handleRealtimeInsert(newRow, tableName);
         return;
     }
 
@@ -525,6 +631,41 @@ function handleRealtimeUpdate(newRow, tableName) {
 
 function handleRealtimeDelete(oldRow, tableName) {
     if (!oldRow) return;
+
+    if (tableName === 'employees') {
+        if (!Array.isArray(window.employees) || !oldRow.nid) return;
+        const idx = window.employees.findIndex(e => String(e.nid) === String(oldRow.nid));
+        if (idx !== -1) {
+            window.employees.splice(idx, 1);
+            localStorage.setItem('SA_EMPLOYEES', JSON.stringify(window.employees));
+            window.dispatchEvent(new Event('data:synced'));
+        }
+        return;
+    }
+
+    if (tableName === 'news') {
+        if (!Array.isArray(window.news)) return;
+        const t = parseDbTs(oldRow.ts);
+        const idx = window.news.findIndex(n => Number(n.ts) === t);
+        if (idx !== -1) {
+            window.news.splice(idx, 1);
+            localStorage.setItem('SA_NEWS', JSON.stringify(window.news));
+            window.dispatchEvent(new Event('data:synced'));
+        }
+        return;
+    }
+
+    if (tableName === 'education') {
+        if (!Array.isArray(window.eduData) || !oldRow.id) return;
+        const idx = window.eduData.findIndex(e => String(e.id) === String(oldRow.id));
+        if (idx !== -1) {
+            window.eduData.splice(idx, 1);
+            localStorage.setItem('SA_EDUCATION', JSON.stringify(window.eduData));
+            window.dispatchEvent(new Event('data:synced'));
+        }
+        return;
+    }
+
     if (tableName === 'inventory') {
         if (!window.inventoryData) return;
         const index = window.inventoryData.findIndex(a => a.id === oldRow.id);
@@ -537,7 +678,7 @@ function handleRealtimeDelete(oldRow, tableName) {
     }
 
     if (!window.attendance) return;
-    const targetTs = typeof oldRow.ts === 'number' ? oldRow.ts : new Date(oldRow.ts).getTime();
+    const targetTs = parseDbTs(oldRow.ts);
     if (!targetTs) return;
     const index = window.attendance.findIndex(a => Math.abs(a.ts - targetTs) < 100);
     if (index !== -1) {
@@ -548,7 +689,7 @@ function handleRealtimeDelete(oldRow, tableName) {
 }
 
 // === GLOBAL EXPORT ===
-window.sb = sb;
+if (!window.sb && sb) window.sb = sb;
 window.checkConn = checkConn;
 window.pushEmployee = pushEmployee;
 window.delEmployee = delEmployee;

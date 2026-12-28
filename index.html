@@ -19,7 +19,7 @@
     rel="stylesheet">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="styles.css?v=perf_v7" />
+  <link rel="stylesheet" href="styles.css?v=perf_v19" />
 
   <!-- Swiper JS & CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css" />
@@ -202,58 +202,203 @@
   <div id="sidebarOverlay" class="sidebar-overlay"></div>
 
   <!-- SIDEBAR -->
-  <aside class="sidebar">
-    <button id="btnMinimizeSidebar" class="sidebar-toggle-btn" title="Toggle Sidebar">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+  <aside class="sidebar" aria-label="Menu Navigasi">
+    <button id="btnMinimizeSidebar" class="sidebar-toggle-btn" title="Perkecil / Perbesar Sidebar" aria-label="Toggle Sidebar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
         stroke-linejoin="round">
         <polyline points="15 18 9 12 15 6"></polyline>
       </svg>
     </button>
+
     <div class="brand">
-      <img src="assets/AMAN-S-Logo.jpg" alt="AMAN-S Logo" style="height: 44px; width: auto; border-radius: 8px;">
-      <div>
-        <div class="brand-name">Aman-S</div>
-        <div class="brand-sub" style="font-size: 0.75rem; line-height: 1.2;">Aplikasi Manajemen Pengamanan Aset dan
-          Safety
-        </div>
+      <div class="brand-logo-wrap">
+        <img src="assets/AMAN-S-Logo.jpg" alt="AMAN-S Logo" class="brand-logo-img">
       </div>
-      <!-- NEW: Close Button for Mobile -->
-      <button class="btn-close-sidebar" onclick="window.toggleMobileMenu()" aria-label="Close Menu"
-        style="margin-left: auto; background: none; border: none; color: #0f172a; cursor: pointer; display: none; z-index:50;">
-        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <div class="brand-text">
+        <div class="brand-title-row">
+          <span class="brand-name">Aman-S</span>
+          <span class="brand-badge">PLN NPS</span>
+        </div>
+        <div class="brand-sub">Pengamanan Aset &amp; Safety</div>
+      </div>
+      <!-- Close Button for Mobile -->
+      <button class="btn-close-sidebar" onclick="window.toggleMobileMenu()" aria-label="Tutup Menu">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <line x1="18" y1="6" x2="6" y2="18"></line>
           <line x1="6" y1="6" x2="18" y2="18"></line>
         </svg>
       </button>
     </div>
 
-    <nav class="nav">
-      <button class="navlink active" data-route="dashboard">📊 <span data-i18n="nav_dashboard">Dasbor</span></button>
-      <button class="navlink" data-route="scan">🔎 <span data-i18n="nav_scan">Scan
-          Barcode</span></button>
-      <button class="navlink" data-route="employees">👥 <span data-i18n="nav_employees">Database
-          Karyawan</span></button>
-      <button class="navlink" data-route="shifts">🕘 <span data-i18n="nav_shifts">Shift Setting</span></button>
-      <button class="navlink" data-route="attendance">📑 <span data-i18n="nav_report">Laporan 24 Jam</span></button>
-      <button class="navlink" data-route="overtime-report">🕒 <span>Laporan Overtime</span></button>
-      <button class="navlink" data-route="general-report">📈 <span>General Report</span></button>
-      <button class="navlink" data-route="latest">📰 <span data-i18n="nav_latest">Latest information</span></button>
-      <button class="navlink" data-route="education">🎓 <span data-i18n="nav_education">Education</span></button>
-      <button class="navlink" data-route="inventory">📦 <span>Keluar Masuk Barang</span></button>
-      <button class="navlink" data-route="analysis">☕ <span>Analisis
-          Izin</span></button>
-      <button class="navlink" data-route="emergency" onclick="renderMusterList()"
-        style="color:var(--danger); font-weight:700;">🚨 <span>Emergency Muster</span></button>
+    <nav class="nav" aria-label="Navigasi Utama">
+      <div class="nav-section-label">Utama</div>
 
-      <hr style="border:0; border-top:1px solid var(--line); margin:8px 0;">
+      <button class="navlink active" data-route="dashboard" title="Dasbor">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+          </svg>
+        </i>
+        <span class="nav-label" data-i18n="nav_dashboard">Dasbor</span>
+      </button>
 
-      <button class="navlink" id="btnLogout" style="color:var(--danger); font-weight:600;">
-        🚪 <span data-i18n="nav_logout">Log Out</span>
+      <button class="navlink" data-route="scan" title="Scan Barcode">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2"></path>
+            <path d="M17 3h2a2 2 0 0 1 2 2v2"></path>
+            <path d="M21 17v2a2 2 0 0 1-2 2h-2"></path>
+            <path d="M7 21H5a2 2 0 0 1-2-2v-2"></path>
+            <line x1="7" y1="12" x2="17" y2="12"></line>
+            <line x1="9" y1="8" x2="9" y2="16"></line>
+            <line x1="15" y1="8" x2="15" y2="16"></line>
+          </svg>
+        </i>
+        <span class="nav-label" data-i18n="nav_scan">Scan Barcode</span>
+      </button>
+
+      <button class="navlink" data-route="employees" title="Database Karyawan">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+        </i>
+        <span class="nav-label" data-i18n="nav_employees">Database Karyawan</span>
+      </button>
+
+      <button class="navlink" data-route="shifts" title="Pengaturan Shift">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+            <path d="M12 14v2l1.5 1.5"></path>
+          </svg>
+        </i>
+        <span class="nav-label" data-i18n="nav_shifts">Pengaturan Shift</span>
+      </button>
+
+      <div class="nav-section-label">Laporan &amp; Analitik</div>
+
+      <button class="navlink" data-route="attendance" title="Laporan 24 Jam">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="8" y1="13" x2="16" y2="13"></line>
+            <line x1="8" y1="17" x2="13" y2="17"></line>
+          </svg>
+        </i>
+        <span class="nav-label" data-i18n="nav_report">Laporan 24 Jam</span>
+      </button>
+
+      <button class="navlink" data-route="overtime-report" title="Laporan Overtime">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <polyline points="12 7 12 12 15.5 14"></polyline>
+          </svg>
+        </i>
+        <span class="nav-label">Laporan Overtime</span>
+      </button>
+
+      <button class="navlink" data-route="general-report" title="General Report">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+            <line x1="3" y1="20" x2="21" y2="20"></line>
+          </svg>
+        </i>
+        <span class="nav-label">General Report</span>
+      </button>
+
+      <div class="nav-section-label">Operasional &amp; K3L</div>
+
+      <button class="navlink" data-route="latest" title="Informasi Terbaru">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"></path>
+            <path d="M18 14h-8"></path>
+            <path d="M15 18h-5"></path>
+            <path d="M10 6h8v4h-8V6Z"></path>
+          </svg>
+        </i>
+        <span class="nav-label" data-i18n="nav_latest">Informasi Terbaru</span>
+      </button>
+
+      <button class="navlink" data-route="education" title="Edukasi">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
+            <path d="M6 12v5c0 2 2.7 3 6 3s6-1 6-3v-5"></path>
+          </svg>
+        </i>
+        <span class="nav-label" data-i18n="nav_education">Edukasi</span>
+      </button>
+
+      <button class="navlink" data-route="inventory" title="Keluar Masuk Barang">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+            <line x1="12" y1="22.08" x2="12" y2="12"></line>
+          </svg>
+        </i>
+        <span class="nav-label">Keluar Masuk Barang</span>
+      </button>
+
+      <button class="navlink" data-route="analysis" title="Analisis Izin">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+        </i>
+        <span class="nav-label">Analisis Izin</span>
+      </button>
+
+      <button class="navlink navlink-emergency" data-route="emergency" onclick="renderMusterList()" title="Emergency Muster">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+        </i>
+        <span class="nav-label">Emergency Muster</span>
       </button>
     </nav>
 
-    <div class="sidebar-footer"><small data-i18n="footer_version">v1.4.1 • Local-first</small></div>
+    <div class="sidebar-bottom">
+      <button class="navlink navlink-logout" id="btnLogout" title="Keluar">
+        <i class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        </i>
+        <span class="nav-label" data-i18n="nav_logout">Keluar</span>
+      </button>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-footer-left">
+          <span class="sidebar-status-dot" aria-hidden="true"></span>
+          <small data-i18n="footer_version">v1.4.1 • Local-first</small>
+        </div>
+        <span class="sidebar-unit-tag">PLTU Ampana</span>
+      </div>
+    </div>
   </aside>
 
   <!-- MAIN -->
@@ -408,42 +553,34 @@
         </div>
       </div>
 
-      <!-- DESKTOP DASHBOARD (Hidden on Mobile) -->
+      <!-- DESKTOP DASHBOARD (Modern Executive Control Center — PLN NPS Mode Terbaru) -->
       <div class="desktop-dash desktop-only">
-        <!-- MODERN HEADER (New) -->
-        <div class="header-modern">
-          <!-- Logo Kiri -->
-          <div class="header-logo" id="brandLogoPanelDash">
-            <img src="assets/LOGO PLN NP SERVICES - FIN.png" alt="PLN Nusantara Power Services"
-              onerror="this.onerror=null; this.src='assets/LOGO PLN NP SERVICES - FIN.svg';">
-          </div>
-
-          <!-- Teks Tengah -->
-          <div class="header-content">
-            <h1 class="header-title" data-i18n="dash_welcome_title">SELAMAT DATANG DI PT PLN NUSANTARA POWER SERVICES
-              LINGKUP PLTU AMPANA ⚡</h1>
-            <div class="header-subtitle">
-              <div class="marquee-wrap">
-                <div class="marquee-content" data-i18n="dash_welcome_sub">ANDA BERADA DI KAWASAN PLN NPS UNIT PLTU
-                  AMPANA
-                  DAN
-                  WAJIB MEMATUHI SEMUA ATURAN YANG BERLAKU</div>
+        <!-- EXECUTIVE CORPORATE HEADER -->
+        <div class="dash-corp-header">
+          <div class="dash-corp-left">
+            <div class="dash-logo-badge" id="brandLogoPanelDash">
+              <img src="assets/LOGO PLN NP SERVICES - FIN.png" alt="PLN Nusantara Power Services"
+                onerror="this.onerror=null; this.src='assets/LOGO PLN NP SERVICES - FIN.svg';">
+            </div>
+            <div class="dash-brand-text">
+              <div class="dash-unit-tag">PT PLN NUSANTARA POWER SERVICES &bull; UNIT PLTU AMPANA</div>
+              <h1 class="dash-exec-title" data-i18n="dash_welcome_title">Command Center Kehadiran &amp; Pengamanan</h1>
+              <div class="dash-safety-strip">
+                <span class="dash-safety-dot" aria-hidden="true"></span>
+                <span data-i18n="dash_welcome_sub">Kawasan Operasional PLN NPS PLTU Ampana &bull; Utamakan Keselamatan Kerja (K3L) &amp; Patuhi SOP Akses Gerbang</span>
               </div>
             </div>
           </div>
 
-          <!-- Kanan: Jam & Button -->
-          <div class="header-right">
-            <!-- Clock -->
-            <div class="header-clock" id="clockDisplay">00:00:00</div>
-
-            <!-- Network Indicator (New) -->
-            <div id="netStatus"
-              style="display:none; font-size:0.8rem; font-weight:700; padding:6px 12px; border-radius:12px; margin-left:10px; z-index:999; box-shadow:0 2px 5px rgba(0,0,0,0.2);">
-              Offline
+          <div class="dash-corp-right">
+            <div class="dash-clock-box">
+              <div class="dash-clock-time" id="clockDisplay">00:00:00</div>
+              <div class="dash-clock-date" id="dashDateDisplay">-</div>
             </div>
-
-            <button id="btnFullDash" class="header-btn" data-i18n="btn_fullscreen">⛶ Layar Penuh</button>
+            <div class="dash-header-controls">
+              <div id="netStatus" class="dash-net-pill">🌐 ONLINE</div>
+              <button id="btnFullDash" class="dash-full-btn" data-i18n="btn_fullscreen" title="Mode Layar Penuh">⛶ Layar Penuh</button>
+            </div>
           </div>
         </div>
 
@@ -451,398 +588,414 @@
         <script>
           (function () {
             const el = document.getElementById('netStatus');
-
             function updateNet(status) {
               if (!el) return;
               if (status === 'offline') {
-                el.style.display = 'block';
-                el.style.background = '#fee2e2';
-                el.style.color = '#ef4444';
-                el.innerHTML = '🔌 OFFLINE (Data Antri)';
-                el.style.border = '1px solid #fecaca';
-              } else if (status === 'online') {
-                // Show Green PERSISTENTLY
-                el.style.display = 'block';
-                el.style.background = '#dcfce7';
-                el.style.color = '#16a34a';
-                el.style.border = '1px solid #bbf7d0';
+                el.className = 'dash-net-pill is-offline';
+                el.innerHTML = '🔌 OFFLINE';
+              } else {
+                el.className = 'dash-net-pill is-online';
                 el.innerHTML = '🌐 ONLINE';
-                // setTimeout removed to keep it visible
               }
             }
-
             window.addEventListener('network:offline', () => updateNet('offline'));
             window.addEventListener('network:online', () => updateNet('online'));
             window.addEventListener('offline', () => updateNet('offline'));
             window.addEventListener('online', () => updateNet('online'));
-
-            // Initial Check
-            if (!navigator.onLine) {
-              updateNet('offline');
-            } else {
-              updateNet('online'); // Force show "Online" on load
-            }
+            updateNet(navigator.onLine ? 'online' : 'offline');
           })();
         </script>
 
-        <!-- DESKTOP SWIPER -->
-        <div class="swiper desk-dash-swiper"
-          style="width: 100%; padding-bottom: 50px; --swiper-pagination-color: var(--primary-600); --swiper-pagination-bullet-inactive-color: #94a3b8; --swiper-pagination-bullet-inactive-opacity: 0.5;">
-          <div class="swiper-wrapper">
+        <!-- ROW 1: 4 EXECUTIVE KPI CARDS (Semantic Colors, 100% Unified Accuracy) -->
+        <div class="dash-kpi-grid">
+          <!-- KPI 1: Total Karyawan Aktif -->
+          <div class="dash-kpi-card kpi-navy" onclick="$('.navlink[data-route=\'employees\']').click()" title="Klik untuk membuka Database Karyawan">
+            <div class="dash-kpi-head">
+              <span class="dash-kpi-label" data-i18n="stat_total_emp">Total Karyawan Aktif</span>
+              <span class="dash-kpi-pill navy" data-i18n="pill_active">Aktif</span>
+            </div>
+            <div class="dash-kpi-val" id="statTotalEmp">0</div>
+            <div class="dash-kpi-sub" id="statShiftBreakdown">—</div>
+          </div>
 
-            <!-- SLIDE 1: Stats & Active Shifts -->
-            <div class="swiper-slide" style="display:flex; flex-direction:column; align-content: flex-start;">
-              <!-- Kartu statistik -->
-              <!-- Kartu statistik (V2 Solid Color) -->
-              <div class="grid-4">
-                <!-- Blue: Total Karyawan -->
-                <div class="card-solid stat-blue" data-hover-card="interactive"
-                  data-tooltip="Total semua karyawan yang terdaftar dalam database."
-                  onclick="$('.navlink[data-route=\'employees\']').click()">
-                  <div class="pills">
-                    <span class="pill" data-i18n="pill_today">Today</span>
-                    <span class="pill" data-i18n="pill_active">Active</span>
-                  </div>
-                  <div class="lbl" data-i18n="stat_total_emp">Total Karyawan</div>
-                  <div class="val" id="statTotalEmp">0</div>
-                </div>
+          <!-- KPI 2: Active On-Site (Live 24h Rolling) -->
+          <div class="dash-kpi-card kpi-cyan" onclick="showStatDetail('active_site')" title="Klik untuk melihat daftar personil aktif di lokasi">
+            <div class="dash-kpi-head">
+              <span class="dash-kpi-label">Active On-Site</span>
+              <span class="dash-kpi-pill live"><span class="dash-live-dot"></span> <span data-i18n="pill_live">Live</span></span>
+            </div>
+            <div class="dash-kpi-val" id="statScan24h">0</div>
+            <div class="dash-kpi-sub">
+              <span data-i18n="stat_in">Datang</span> 24j: <b id="statIn24h">0</b> &bull;
+              <span data-i18n="stat_out">Pulang</span>: <b id="statOut24h">0</b> &bull;
+              Izin: <b id="statOnBreakCount">0</b>
+            </div>
+          </div>
 
-                <!-- Orange: Active On-Site (Revised) -->
-                <div class="card-solid stat-orange" data-hover-card="interactive"
-                  data-tooltip="Estimasi jumlah karyawan yang saat ini berada di lokasi (Masuk - Pulang)."
-                  onclick="showStatDetail('active_site')">
-                  <div class="pills">
-                    <span class="pill" data-i18n="pill_live">Live</span>
-                  </div>
-                  <div class="lbl">Active On-Site</div>
-                  <div class="val" id="statScan24h">0</div>
-                </div>
+          <!-- KPI 3: Hadir Tepat Waktu (Deduplicated Earliest Scan) -->
+          <div class="dash-kpi-card kpi-green" onclick="showStatDetail('ontime')" title="Klik untuk melihat karyawan tepat waktu hari ini">
+            <div class="dash-kpi-head">
+              <span class="dash-kpi-label" data-i18n="stat_ontime">Hadir Tepat Waktu</span>
+              <span class="dash-kpi-pill green">Hari Ini</span>
+            </div>
+            <div class="dash-kpi-val" id="statOnTime">0</div>
+            <div class="dash-progress-track"><div class="dash-progress-fill" id="onTimeBar" style="width:0%"></div></div>
+            <div class="dash-kpi-sub" id="statOnTimePct">Belum ada kedatangan hari ini</div>
+          </div>
 
-                <!-- Cyan: On-time -->
-                <div class="card-solid stat-cyan" data-hover-card="interactive"
-                  data-tooltip="Karyawan yang melakukan scan MASUK tepat waktu hari ini."
-                  onclick="showStatDetail('ontime')">
-                  <div class="pills">
-                    <span class="pill">Daily</span>
-                  </div>
-                  <div class="lbl" data-i18n="stat_ontime">On-time</div>
-                  <div class="val" id="statOnTime">0</div>
-                </div>
+          <!-- KPI 4: Terlambat Hari Ini (Semantic Alert Red) -->
+          <div class="dash-kpi-card kpi-red" onclick="showStatDetail('late')" title="Klik untuk melihat karyawan terlambat hari ini">
+            <div class="dash-kpi-head">
+              <span class="dash-kpi-label" data-i18n="stat_late">Terlambat</span>
+              <span class="dash-kpi-pill red">Alert</span>
+            </div>
+            <div class="dash-kpi-val" id="statLate">0</div>
+            <div class="dash-kpi-sub" id="statLatePct">0% keterlambatan hari ini</div>
+          </div>
+        </div>
 
-                <!-- Green: Terlambat -->
-                <div class="card-solid stat-green" data-hover-card="interactive"
-                  data-tooltip="Karyawan yang terlambat melakukan scan MASUK hari ini."
-                  onclick="showStatDetail('late')">
-                  <div class="pills">
-                    <span class="pill">Alert</span>
-                  </div>
-                  <div class="lbl" data-i18n="stat_late">Terlambat</div>
-                  <div class="val" id="statLate">0</div>
-                </div>
+        <!-- BAND 3: BENTO ROW 1 (Shift & Overtime | Live Company Presence | Top 10 Late Chart) -->
+        <div class="dash-bento-top">
+          <!-- Col 1: Shift Yang Sedang Bertugas + Live Overtime -->
+          <div class="dash-panel dash-shift-panel">
+            <div class="dash-panel-head">
+              <div>
+                <div class="dash-panel-title">🕒 Shift Bertugas</div>
+                <div class="dash-panel-sub">Jadwal aktif saat ini</div>
               </div>
-
-              <!-- Hide Old Stats (Backup) -->
-              <div class="grid-3 hidden">
-                <div class="card stat">
-                  <div class="stat-sub"><span id="statShiftBreakdown">—</span></div>
+              <button type="button" class="dash-link-btn" onclick="$('.navlink[data-route=\'shifts\']').click()">Jadwal →</button>
+            </div>
+            <div class="dash-panel-body dash-scroll-body">
+              <div id="activeShiftsContainer" class="dash-shifts-grid"></div>
+              <!-- Live Overtime Alert Strip (Auto-shown when Daytime overtime exists) -->
+              <div id="overtimePanelDash_Fixed" class="dash-ot-alert-card" onclick="showOvertimeList()" title="Klik untuk melihat daftar lembur Daytime hari ini" style="display:none;">
+                <div>
+                  <span class="dash-ot-tag">⚡ OVERTIME LIVE</span>
+                  <div class="dash-ot-sub">Daytime lewat jam pulang</div>
                 </div>
-                <div class="card stat">
-                  <div class="stat-sub"><span data-i18n="stat_in">Datang</span>: <b id="statIn24h">0</b> • <span
-                      data-i18n="stat_out">Pulang</span>: <b id="statOut24h">0</b></div>
-                </div>
+                <div id="overtimeCountDash_Fixed" class="dash-ot-count">0</div>
               </div>
+            </div>
+          </div>
 
-              <!-- Active Shift, Chart, & Overtime Row -->
-              <div style="display:flex; gap:16px; margin-bottom:20px; align-items:stretch;">
-
-                <!-- Active Shift Panel -->
-                <div class="card" style="flex:1; border-left:4px solid var(--primary-500); max-width: 450px;">
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px">
-                    <h3 style="margin:0; font-size:1.1rem">🕒 Shift Yang Sedang Bertugas</h3>
-                  </div>
-                  <div id="activeShiftsContainer" style="display:flex; flex-wrap:wrap; gap:8px;">
-                    <!-- Shift content rendered by JS -->
-                  </div>
-                </div>
-
-                <!-- NEW: Top 10 Late Dashboard Chart -->
-                <div class="card"
-                  style="flex:1.5; border-left:4px solid #dc2626; display:flex; flex-direction:column; padding:12px 16px;">
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px">
-                    <h3 style="margin:0; font-size:1.1rem; color:#dc2626;">📈 Top 10 Karyawan Sering Terlambat (Bulan
-                      Ini)</h3>
-                  </div>
-                  <div style="position:relative; flex:1; width:100%; min-height:180px;">
-                    <canvas id="chartDashTopLate"></canvas>
-                  </div>
-                </div>
-
-                <!-- Overtime Panel (Dashboard) -->
-                <div id="overtimePanelDash_Fixed" class="card" onclick="showOvertimeList()"
-                  title="Klik untuk melihat detail"
-                  style="display:none; width: auto; min-width: 200px; border-left:4px solid var(--danger); background: var(--surface-solid); cursor:pointer; align-items:center; justify-content:space-between; gap:16px;">
-                  <div>
-                    <h3 style="margin:0; font-size:1.1rem; color:var(--danger)">Overtime</h3>
-                    <div class="muted" style="font-size:0.85rem">Melewati jam pulang</div>
-                  </div>
-                  <div id="overtimeCountDash_Fixed" style="font-size:2rem; font-weight:800; color:var(--danger)">0</div>
-                </div>
-
+          <!-- Col 2: Live Company Presence (Always Visible) -->
+          <div class="dash-panel" id="companyPresenceCard">
+            <div class="dash-panel-head">
+              <div>
+                <div class="dash-panel-title" data-i18n="company_attendance_title">Kehadiran Perusahaan (Live)</div>
+                <div class="dash-panel-sub" data-i18n="company_live_stats">Klik perusahaan untuk rincian kehadiran</div>
               </div>
-
-              <!-- ===== DASH TRIO (Digabung ke Slide 1) ===== -->
-              <div class="dash-trio">
-                <div class="card" id="monthCalendarCard" data-hover-card>
-                  <div class="card-title" data-i18n="card_monthly_calendar">Kalender Bulan Ini</div>
-                  <div id="monthCalendar"></div>
-                </div>
-
-                <div class="card" id="newsCardDash">
-                  <div class="card-title" data-i18n="card_latest_info">Informasi Terbaru⚠️📢</div>
-                  <div class="news-grid" id="newsGridDash"></div>
-                </div>
-
-                <!-- GABUNG: Aktivitas Terbaru + Education (fleksibel) -->
-                <div class="card" id="recentCard" data-has-edu="0">
-                  <div class="recent-flex">
-                    <!-- Education (Highlights) -->
-                    <aside class="recent-edu" id="recentEduPane">
-                      <div class="subhead">Education (Highlights)</div>
-                      <div id="eduListRecent" class="edu-list compact"></div>
-                    </aside>
-
-                    <!-- Tabel Aktivitas -->
-                    <div class="recent-table">
-                      <div class="subhead" style="display:flex; justify-content:space-between; align-items:center;">
-                        <div>
-                          <span data-i18n="card_recent_activity">Aktivitas Terbaru</span>
-                          <small id="recentCount" class="muted">(3 terakhir hari ini)</small>
-                        </div>
-                        <button onclick="exportExcel()" class="btn-export"
-                          style="background:var(--success); color:white; border:none; padding:6px 12px; border-radius:12px; cursor:pointer; font-size:0.85rem; font-weight: 600; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.2); transition: transform 0.2s;">
-                          📊 Export Excel
-                        </button>
-                      </div>
-                      <div class="table-wrap">
-                        <table class="table" id="tableRecent">
-                          <thead>
-                            <tr>
-                              <th data-i18n="table_time">Waktu</th>
-                              <th data-i18n="table_status">Status</th>
-                              <th data-i18n="table_nid">NID</th>
-                              <th data-i18n="table_name">Nama</th>
-                              <th data-i18n="table_shift">Shift</th>
-                            </tr>
-                          </thead>
-                          <tbody></tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <!-- /GABUNG -->
+              <div class="dash-comp-head-right">
+                <button type="button" id="btnToggleCompScroll" class="dash-play-btn" title="Jeda / Jalankan animasi gulir otomatis" aria-label="Jeda animasi">⏸</button>
+                <span class="dash-live-clock-pill" id="companyLiveTime">--:--:--</span>
+                <span class="dash-badge-pill" id="dashCompCountPill">0</span>
               </div>
+            </div>
+            <div class="dash-panel-body dash-scroll-body">
+              <div id="companyPresenceGrid" class="dash-company-grid"></div>
+            </div>
+          </div>
 
-            </div><!-- /SLIDE 1 -->
-
-            <!-- SLIDE 2: Company Presence -->
-            <div class="swiper-slide" style="display:flex; flex-direction:column; align-content: flex-start;">
-              <!-- Company Presence -->
-              <div class="card" id="companyPresenceCard">
-                <div class="card-title" data-i18n="company_attendance_title">Company Attendance (today)</div>
-                <div class="live-row" style="margin:2px 0 10px">
-                  <b data-i18n="company_live_stats">STATISTIK KEHADIRAN LANGSUNG</b>
-                  <span class="muted" id="companyLiveTime">--:--:--</span>
-                </div>
-                <div id="companyPresenceGrid" class="company-grid"></div>
+          <!-- Col 3: Top 10 Late Chart -->
+          <div class="dash-panel dash-chart-panel">
+            <div class="dash-panel-head alert-head">
+              <div>
+                <div class="dash-panel-title danger-title">📈 Top 10 Sering Terlambat</div>
+                <div class="dash-panel-sub">Bulan ini (1 kedatangan/hari)</div>
               </div>
+              <span class="dash-badge-pill danger" id="dashTopLateBadge">Nihil</span>
+            </div>
+            <div class="dash-chart-body">
+              <canvas id="chartDashTopLate"></canvas>
+            </div>
+          </div>
+        </div>
 
-            </div><!-- /SLIDE 2 -->
+        <!-- BAND 4: BENTO ROW 2 (Calendar | Info & Education Stack | Recent Activity Full Table) -->
+        <div class="dash-bento-bottom">
+          <!-- Col 1: Kalender Bulan Ini -->
+          <div class="dash-panel" id="monthCalendarCard">
+            <div class="dash-panel-head">
+              <div>
+                <div class="dash-panel-title" data-i18n="card_monthly_calendar">Kalender Bulan Ini</div>
+                <div class="dash-panel-sub">Penanda log kehadiran</div>
+              </div>
+            </div>
+            <div class="dash-panel-body dash-cal-body">
+              <div id="monthCalendar"></div>
+            </div>
+          </div>
 
-          </div><!-- /swiper-wrapper -->
+          <!-- Col 2: Stacked Info Terbaru + Education K3L Highlights -->
+          <div class="dash-mid-stack">
+            <div class="dash-panel" id="newsCardDash">
+              <div class="dash-panel-head">
+                <div>
+                  <div class="dash-panel-title">📢 Informasi Terbaru</div>
+                </div>
+                <button type="button" class="dash-link-btn" onclick="$('.navlink[data-route=\'latest\']').click()">Kelola →</button>
+              </div>
+              <div class="dash-panel-body dash-news-body">
+                <div class="news-grid dash-news-grid" id="newsGridDash"></div>
+              </div>
+            </div>
 
-          <!-- Pagination & Navigation Desktop -->
-          <div class="swiper-pagination"></div>
-          <div class="swiper-button-prev" style="color: var(--primary-600); left: 0px;"></div>
-          <div class="swiper-button-next" style="color: var(--primary-600); right: 0px;"></div>
-        </div><!-- /swiper -->
+            <div class="dash-panel" id="recentEduPane">
+              <div class="dash-panel-head">
+                <div>
+                  <div class="dash-panel-title">📚 Education &amp; K3L</div>
+                </div>
+                <button type="button" class="dash-link-btn" onclick="$('.navlink[data-route=\'education\']').click()">Kelola →</button>
+              </div>
+              <div class="dash-panel-body dash-edu-body">
+                <div id="eduListRecent" class="edu-list compact dash-edu-list"></div>
+              </div>
+            </div>
+          </div>
 
-        <!-- Inisialisasi Swiper Dashboard Desktop -->
-        <script>
-          document.addEventListener('DOMContentLoaded', function () {
-            if (typeof Swiper !== 'undefined') {
-              new Swiper('.desk-dash-swiper', {
-                slidesPerView: 1,
-                spaceBetween: 24,
-                pagination: {
-                  el: '.desk-dash-swiper .swiper-pagination',
-                  clickable: true,
-                  dynamicBullets: true,
-                },
-                navigation: {
-                  nextEl: '.desk-dash-swiper .swiper-button-next',
-                  prevEl: '.desk-dash-swiper .swiper-button-prev',
-                },
-                autoplay: {
-                  delay: 6000,
-                  disableOnInteraction: false,
-                  pauseOnMouseEnter: true
-                },
-                loop: true,
-                autoHeight: false,
-              });
-            }
-          });
-        </script>
-
-        <!-- (Kartu Education terpisah DIHAPUS) -->
+          <!-- Col 3: Aktivitas Terbaru (Full 5-Column Unclipped Table) -->
+          <div class="dash-panel" id="recentCard" data-has-edu="0">
+            <div class="dash-panel-head">
+              <div>
+                <div class="dash-panel-title dash-recent-title-row">
+                  <span class="dash-live-dot" aria-hidden="true"></span>
+                  <span data-i18n="card_recent_activity">Aktivitas Terbaru</span>
+                  <small id="recentCount" class="dash-recent-cnt">(0 aktivitas hari ini)</small>
+                </div>
+                <div class="dash-panel-sub">Log scan real-time gerbang hari ini</div>
+              </div>
+              <div class="dash-recent-head-actions">
+                <button type="button" id="btnToggleRecentScroll" class="dash-play-btn" title="Jeda / Jalankan animasi aktivitas" aria-label="Jeda animasi aktivitas">⏸</button>
+                <button type="button" onclick="exportExcel()" class="dash-export-btn">
+                  📊 Export Excel
+                </button>
+              </div>
+            </div>
+            <div class="dash-recent-body">
+              <div class="table-wrap dash-recent-wrap">
+                <table class="table dash-recent-table" id="tableRecent">
+                  <thead>
+                    <tr>
+                      <th data-i18n="table_time">Jam</th>
+                      <th data-i18n="table_status">Status</th>
+                      <th data-i18n="table_nid">NID</th>
+                      <th data-i18n="table_name">Nama</th>
+                      <th data-i18n="table_shift">Shift</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
       </div><!-- close desktop-dash -->
     </section>
 
     <!-- GENERAL REPORT -->
     <section class="route hidden" id="route-general-report">
-      <div class="header-modern" style="margin-bottom:20px;">
-        <div class="header-content" style="margin:0;">
-          <h1 class="header-title" style="text-align:left;">Laporan & Analisis Kedisiplinan</h1>
-          <div class="header-subtitle" style="text-align:left;">Ringkasan metrik utama kehadiran dan kinerja karyawan.
+      <!-- PLN NPS Corporate Header Banner -->
+      <div class="pln-corp-header">
+        <div class="pln-corp-brand">
+          <div class="pln-corp-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 3v18h18"></path>
+              <rect x="7" y="10" width="3" height="7" rx="1"></rect>
+              <rect x="12" y="6" width="3" height="11" rx="1"></rect>
+              <rect x="17" y="13" width="3" height="4" rx="1"></rect>
+            </svg>
+          </div>
+          <div>
+            <h1 class="pln-corp-title">Laporan &amp; Analisis Kedisiplinan</h1>
+            <div class="pln-corp-sub">PT PLN Nusantara Power Services &bull; Ringkasan Kehadiran, Kedisiplinan &amp; Performa Individu</div>
+          </div>
+        </div>
+        <div class="pln-corp-kpis">
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-lbl">Rentang</span>
+            <span class="pln-kpi-val" id="grHdrDaysSpan">30 Hari</span>
+          </div>
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-lbl">Total Hadir</span>
+            <span class="pln-kpi-val" id="grHdrTotalPresent">0</span>
+          </div>
+          <div class="pln-kpi-pill accent">
+            <span class="pln-kpi-lbl">Tepat Waktu</span>
+            <span class="pln-kpi-val" id="grHdrOnTimeRate">0.0%</span>
           </div>
         </div>
       </div>
 
-      <!-- Sub-Tab Navigation for Reports -->
-      <div class="report-tabs"
-        style="display:flex; gap:16px; margin-bottom:20px; border-bottom:1px solid var(--line); padding-bottom:4px;">
-        <button class="report-tab-btn active" onclick="window.switchReportTab('general')"
-          style="background:none; border:none; padding:8px 16px; font-weight:600; font-size:0.95rem; cursor:pointer; color:var(--primary); border-bottom:3px solid var(--primary); transition:all 0.2s;">
-          📊 Ringkasan Umum
+      <!-- Sub-Tab Navigation -->
+      <div class="gr-tabs-bar" role="tablist">
+        <button type="button" class="report-tab-btn active" data-tab="general" role="tab" aria-selected="true" onclick="window.switchReportTab('general')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="12" width="4" height="9" rx="1"></rect><rect x="10" y="7" width="4" height="14" rx="1"></rect><rect x="17" y="3" width="4" height="18" rx="1"></rect></svg>
+          <span>Ringkasan Umum</span>
         </button>
-        <button class="report-tab-btn" onclick="window.switchReportTab('individual')"
-          style="background:none; border:none; padding:8px 16px; font-weight:600; font-size:0.95rem; cursor:pointer; color:var(--muted); border-bottom:3px solid transparent; transition:all 0.2s;">
-          👤 Performa Individu
+        <button type="button" class="report-tab-btn" data-tab="individual" role="tab" aria-selected="false" onclick="window.switchReportTab('individual')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+          <span>Performa Individu</span>
         </button>
       </div>
 
       <!-- GENERAL REPORT TAB -->
       <div id="tab-general-report" class="report-tab-content">
         <!-- Filter Toolbar -->
-        <div class="card toolbar" style="margin-bottom: 20px;">
-          <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; width:100%;">
-
-            <!-- Periode -->
-            <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-weight:600; font-size:0.9rem;">Periode:</label>
-              <input type="date" id="repStartDate" class="input small">
-              <span>-</span>
-              <input type="date" id="repEndDate" class="input small">
+        <div class="gr-toolbar-card">
+          <div class="gr-filter-row">
+            <div class="pln-field-inline">
+              <label for="repStartDate">Periode</label>
+              <input type="date" id="repStartDate" class="pln-input">
+              <span class="gr-date-sep">s/d</span>
+              <input type="date" id="repEndDate" class="pln-input">
             </div>
 
-            <!-- Perusahaan -->
-            <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-weight:600; font-size:0.9rem;">Perusahaan:</label>
-              <select id="repCompanyFilter" class="input small" style="min-width:150px;">
-                <option value="">Semua Perusahaan</option>
-              </select>
+            <select id="repCompanyFilter" class="pln-select" title="Filter Perusahaan">
+              <option value="">Semua Perusahaan</option>
+            </select>
+
+            <select id="repShiftFilter" class="pln-select" title="Filter Grup Shift">
+              <option value="">Semua Shift</option>
+              <option value="A">Grup A</option>
+              <option value="B">Grup B</option>
+              <option value="C">Grup C</option>
+              <option value="D">Grup D</option>
+              <option value="DAYTIME">Daytime</option>
+            </select>
+
+            <div class="gr-toolbar-actions">
+              <button type="button" id="btnShowGeneralReport" onclick="renderGeneralReport()" class="btn pln-btn-navy">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                Tampilkan
+              </button>
+              <button type="button" id="btnExportGeneralExcel" onclick="exportGeneralReportExcel()" class="btn pln-btn-export">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                Export Excel
+              </button>
             </div>
-
-            <!-- Shift -->
-            <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-weight:600; font-size:0.9rem;">Shift:</label>
-              <select id="repShiftFilter" class="input small" style="min-width:120px;">
-                <option value="">Semua Shift</option>
-                <option value="A">Group A</option>
-                <option value="B">Group B</option>
-                <option value="C">Group C</option>
-                <option value="D">Group D</option>
-                <option value="DAYTIME">Daytime</option>
-              </select>
-            </div>
-
-            <!-- Button -->
-            <button onclick="renderGeneralReport()" class="btn primary small" style="margin-left:auto;">
-              🔍 Tampilkan
-            </button>
-
+          </div>
+          <div class="gr-accuracy-note">
+            Perhitungan akurat berbasis <b>jadwal shift bulanan aktif</b> (tidak menghitung hari libur/OFF &amp; tanggal mendatang, deduplikasi 1 kedatangan unik per karyawan/hari).
           </div>
         </div>
 
-        <!-- Summary Stats Row -->
-        <div class="grid-4" style="margin-bottom:20px;">
-          <div class="card-solid stat-blue">
-            <div class="lbl">Total Karyawan Aktif</div>
-            <div class="val" id="repTotalEmp">0</div>
+        <!-- Summary KPI Row -->
+        <div class="gr-kpi-grid">
+          <div class="gr-kpi-card kpi-navy">
+            <div class="gr-kpi-top">
+              <span class="gr-kpi-label">Total Karyawan Aktif</span>
+              <span class="gr-kpi-ico" aria-hidden="true">👥</span>
+            </div>
+            <div class="gr-kpi-val" id="repTotalEmp">0</div>
+            <div class="gr-kpi-sub" id="repTotalEmpSub">0 perusahaan/divisi</div>
           </div>
-          <div class="card-solid stat-green">
-            <div class="lbl">Tingkat Kehadiran</div>
-            <div class="val" id="repAvgPresent">0%</div>
+
+          <div class="gr-kpi-card kpi-green">
+            <div class="gr-kpi-top">
+              <span class="gr-kpi-label">Tingkat Kehadiran</span>
+              <span class="gr-kpi-ico" aria-hidden="true">✅</span>
+            </div>
+            <div class="gr-kpi-val" id="repAvgPresent">0.0%</div>
+            <div class="gr-kpi-sub" id="repAvgPresentSub">0 / 0 hari kerja</div>
           </div>
-          <div class="card-solid stat-orange">
-            <div class="lbl">Tingkat Keterlambatan</div>
-            <div class="val" id="repAvgLate">0%</div>
+
+          <div class="gr-kpi-card kpi-amber">
+            <div class="gr-kpi-top">
+              <span class="gr-kpi-label">Tingkat Keterlambatan</span>
+              <span class="gr-kpi-ico" aria-hidden="true">⏱️</span>
+            </div>
+            <div class="gr-kpi-val" id="repAvgLate">0.0%</div>
+            <div class="gr-kpi-sub" id="repAvgLateSub">0 dari 0 kehadiran</div>
           </div>
-          <div class="card-solid stat-cyan">
-            <div class="lbl">Divisi Paling Disiplin</div>
-            <div class="val" id="repTopDiv" style="font-size:1.2rem;">-</div>
+
+          <div class="gr-kpi-card kpi-cyan">
+            <div class="gr-kpi-top">
+              <span class="gr-kpi-label">Divisi Paling Disiplin</span>
+              <span class="gr-kpi-ico" aria-hidden="true">🏆</span>
+            </div>
+            <div class="gr-kpi-val gr-kpi-val-text" id="repTopDiv">-</div>
+            <div class="gr-kpi-sub" id="repTopDivSub">Belum ada data kehadiran</div>
           </div>
         </div>
 
         <!-- Essential Charts Grid (2x2 layout) -->
-        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(450px, 1fr)); gap:20px;">
-
+        <div class="gr-charts-grid">
           <!-- Chart 1: Komposisi Kehadiran -->
-          <div class="card">
-            <div class="card-title">Komposisi Kehadiran (Periode Terpilih)</div>
-            <div style="position:relative; height:320px; width:100%; display:flex; justify-content:center;">
+          <div class="gr-chart-card">
+            <div class="gr-card-head">
+              <div>
+                <div class="gr-card-title">Komposisi Kehadiran</div>
+                <div class="gr-card-sub">Perbandingan tepat waktu vs terlambat pada periode terpilih</div>
+              </div>
+              <span class="gr-badge-pill" id="grBadgeComp">0 Hadir</span>
+            </div>
+            <div class="gr-canvas-box gr-canvas-center">
               <canvas id="chartAttendanceRate"></canvas>
             </div>
           </div>
 
           <!-- Chart 2: Tren Kedisiplinan -->
-          <div class="card">
-            <div class="card-title">Tren Kehadiran & Keterlambatan Harian</div>
-            <div style="position:relative; height:320px; width:100%;">
+          <div class="gr-chart-card">
+            <div class="gr-card-head">
+              <div>
+                <div class="gr-card-title">Tren Kehadiran &amp; Keterlambatan Harian</div>
+                <div class="gr-card-sub">Jumlah kehadiran unik per hari (zona waktu lokal)</div>
+              </div>
+              <span class="gr-badge-pill" id="grBadgeTrend">30 Hari</span>
+            </div>
+            <div class="gr-canvas-box">
               <canvas id="chartLateTrend"></canvas>
             </div>
           </div>
 
           <!-- Chart 3: Kinerja Per Divisi -->
-          <div class="card">
-            <div class="card-title">Kinerja Kedisiplinan Per Perusahaan/Divisi</div>
-            <div style="position:relative; height:320px; width:100%;">
+          <div class="gr-chart-card">
+            <div class="gr-card-head">
+              <div>
+                <div class="gr-card-title">Kinerja Kedisiplinan Per Perusahaan/Divisi</div>
+                <div class="gr-card-sub">Diurutkan berdasarkan persentase ketepatan waktu tertinggi</div>
+              </div>
+              <span class="gr-badge-pill" id="grBadgeDiv">0 Divisi</span>
+            </div>
+            <div class="gr-canvas-box">
               <canvas id="chartDivPerformance"></canvas>
             </div>
           </div>
 
           <!-- Chart 4: Top 10 Sering Terlambat -->
-          <div class="card" style="border: 1px solid #fee2e2;">
-            <div class="card-title" style="color: #dc2626;">Top 10 Karyawan Sering Terlambat</div>
-            <div style="position:relative; height:320px; width:100%;">
+          <div class="gr-chart-card gr-chart-alert">
+            <div class="gr-card-head">
+              <div>
+                <div class="gr-card-title gr-title-danger">Top 10 Karyawan Sering Terlambat</div>
+                <div class="gr-card-sub">Klik batang grafik untuk mencari profil karyawan di Database</div>
+              </div>
+              <span class="gr-badge-pill danger" id="grBadgeTopLate">0 Terlambat</span>
+            </div>
+            <div class="gr-canvas-box">
               <canvas id="chartTopLate"></canvas>
             </div>
           </div>
-
         </div>
       </div>
 
       <!-- INDIVIDUAL REPORT TAB -->
       <div id="tab-individual-report" class="report-tab-content hidden">
         <!-- Filter Toolbar -->
-        <div class="card toolbar" style="margin-bottom: 20px;">
-          <div style="display:flex; flex-wrap:wrap; gap:16px; align-items:center; width:100%;">
-
+        <div class="gr-toolbar-card gr-indiv-toolbar">
+          <div class="gr-filter-row">
             <!-- Pilih Karyawan -->
-            <div style="display:flex; align-items:center; gap:8px; position:relative; flex-grow:1; max-width:400px;">
-              <label style="font-weight:600; font-size:0.9rem; white-space:nowrap;">Karyawan:</label>
-              <div style="position:relative; width:100%;">
-                <input type="text" id="indivSearchInput" class="input small" placeholder="Ketik nama atau NID..."
-                  style="width:100%;" autocomplete="off">
+            <div class="gr-search-field">
+              <label for="indivSearchInput">Karyawan</label>
+              <div class="gr-autocomplete-wrap">
+                <input type="text" id="indivSearchInput" class="pln-input gr-search-input" placeholder="Ketik nama, NID, atau perusahaan..." autocomplete="off">
                 <div id="indivAutocompleteList" class="autocomplete-dropdown" style="display:none;"></div>
               </div>
             </div>
 
             <!-- Pilih Bulan -->
-            <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-weight:600; font-size:0.9rem;">Bulan:</label>
-              <select id="indivMonthSelect" class="input small" style="min-width:130px;">
+            <div class="pln-field-inline">
+              <label for="indivMonthSelect">Bulan</label>
+              <select id="indivMonthSelect" class="pln-select">
                 <option value="1">Januari</option>
                 <option value="2">Februari</option>
                 <option value="3">Maret</option>
@@ -859,114 +1012,138 @@
             </div>
 
             <!-- Pilih Tahun -->
-            <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-weight:600; font-size:0.9rem;">Tahun:</label>
-              <select id="indivYearSelect" class="input small" style="min-width:90px;">
+            <div class="pln-field-inline">
+              <label for="indivYearSelect">Tahun</label>
+              <select id="indivYearSelect" class="pln-select">
                 <option value="2026">2026</option>
                 <option value="2025">2025</option>
                 <option value="2024">2024</option>
               </select>
             </div>
 
-            <!-- Button -->
-            <div style="display:flex; gap:8px; margin-left:auto;">
-              <button onclick="renderIndividualReport()" class="btn primary small">
-                🔍 Tampilkan
+            <!-- Action Buttons -->
+            <div class="gr-toolbar-actions">
+              <button type="button" id="btnShowIndivReport" onclick="renderIndividualReport()" class="btn pln-btn-navy">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                Tampilkan
               </button>
-              <button id="btnDownloadIndivPDF" onclick="downloadIndividualReportPDF()" class="btn small" style="background-color: #008dbf; color: white; display: flex; align-items: center; gap: 4px; border: none; cursor: pointer;">
-                📥 Unduh PDF
+              <button type="button" id="btnDownloadIndivPDF" onclick="downloadIndividualReportPDF()" class="btn pln-btn-cyan">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><polyline points="9 15 12 18 15 15"></polyline></svg>
+                Unduh PDF
               </button>
             </div>
           </div>
         </div>
 
-        <!-- Individual Summary Stats Row -->
-        <div class="grid-4" style="margin-bottom:20px;">
-          <div class="card-solid stat-blue">
-            <div class="lbl">Tingkat Kehadiran</div>
-            <div class="val" id="indivTotalPresent">0%</div>
+        <!-- Employee Identity Strip (populated dynamically) -->
+        <div id="indivProfileStrip" class="gr-profile-strip hidden"></div>
+
+        <!-- Individual Summary KPI Row -->
+        <div class="gr-kpi-grid">
+          <div class="gr-kpi-card kpi-navy">
+            <div class="gr-kpi-top">
+              <span class="gr-kpi-label">Tingkat Kehadiran</span>
+              <span class="gr-kpi-ico" aria-hidden="true">📊</span>
+            </div>
+            <div class="gr-kpi-val" id="indivTotalPresent">0%</div>
+            <div class="gr-kpi-sub" id="indivTotalPresentSub">0 / 0 hari kerja berjalan</div>
           </div>
-          <div class="card-solid stat-orange">
-            <div class="lbl">Total Terlambat</div>
-            <div class="val" id="indivTotalLate">0 Kali</div>
+
+          <div class="gr-kpi-card kpi-amber">
+            <div class="gr-kpi-top">
+              <span class="gr-kpi-label">Total Terlambat</span>
+              <span class="gr-kpi-ico" aria-hidden="true">⏱️</span>
+            </div>
+            <div class="gr-kpi-val" id="indivTotalLate">0 Kali</div>
+            <div class="gr-kpi-sub" id="indivTotalLateSub">0% keterlambatan</div>
           </div>
-          <div class="card-solid stat-green">
-            <div class="lbl">Total Jam Lembur</div>
-            <div class="val" id="indivTotalOT">0 Jam</div>
+
+          <div class="gr-kpi-card kpi-green">
+            <div class="gr-kpi-top">
+              <span class="gr-kpi-label">Total Jam Lembur</span>
+              <span class="gr-kpi-ico" aria-hidden="true">⚡</span>
+            </div>
+            <div class="gr-kpi-val" id="indivTotalOT">0 Jam</div>
+            <div class="gr-kpi-sub" id="indivTotalOTSub">Tidak ada catatan lembur</div>
           </div>
-          <div class="card-solid stat-red">
-            <div class="lbl">Mangkir / Alpha</div>
-            <div class="val" id="indivTotalAbsent">0 Hari</div>
+
+          <div class="gr-kpi-card kpi-red">
+            <div class="gr-kpi-top">
+              <span class="gr-kpi-label">Mangkir / Alpha</span>
+              <span class="gr-kpi-ico" aria-hidden="true">❌</span>
+            </div>
+            <div class="gr-kpi-val" id="indivTotalAbsent">0 Hari</div>
+            <div class="gr-kpi-sub" id="indivTotalAbsentSub">0 hari libur (OFF)</div>
           </div>
         </div>
 
-        <!-- Main Content Area: Calendar Grid vs Charts -->
-        <div style="display:grid; grid-template-columns: 1.3fr 1fr; gap:20px; align-items: start;">
-
+        <!-- Main Content Area: Calendar Grid vs Side Charts -->
+        <div class="gr-indiv-grid">
           <!-- Calendar Grid Box -->
-          <div class="card" style="padding: 20px;">
-            <div class="card-title"
-              style="margin-bottom:15px; display:flex; justify-content:space-between; align-items:center;">
-              <span>Kalender Riwayat Kehadiran</span>
-              <span id="indivCalendarTitle" style="font-size:0.9rem; font-weight:normal; color:var(--muted);"></span>
+          <div class="gr-chart-card gr-calendar-card">
+            <div class="gr-card-head">
+              <div>
+                <div class="gr-card-title">Kalender Riwayat Kehadiran</div>
+                <div class="gr-card-sub">Arahkan kursor pada tanggal untuk melihat detail jam masuk, pulang &amp; lembur</div>
+              </div>
+              <span class="gr-badge-pill" id="indivCalendarTitle">-</span>
             </div>
 
-            <!-- Calendar Days Header -->
-            <div class="calendar-days-header"
-              style="display:grid; grid-template-columns:repeat(7, 1fr); text-align:center; font-weight:bold; font-size:0.85rem; color:var(--muted); margin-bottom:10px; border-bottom:1px solid var(--line); padding-bottom:5px;">
-              <div>Sen</div>
-              <div>Sel</div>
-              <div>Rab</div>
-              <div>Kam</div>
-              <div>Jum</div>
-              <div>Sab</div>
-              <div>Min</div>
-            </div>
+            <div class="gr-calendar-body">
+              <div class="calendar-days-header">
+                <div>Sen</div>
+                <div>Sel</div>
+                <div>Rab</div>
+                <div>Kam</div>
+                <div>Jum</div>
+                <div>Sab</div>
+                <div>Min</div>
+              </div>
 
-            <!-- Grid Container -->
-            <div id="indivCalendarGrid" class="calendar-grid"></div>
+              <div id="indivCalendarGrid" class="calendar-grid">
+                <div class="gr-calendar-placeholder">Pilih karyawan dan klik <b>Tampilkan</b> untuk melihat kalender kehadiran bulanan.</div>
+              </div>
 
-            <!-- Calendar Legend -->
-            <div
-              style="display:flex; flex-wrap:wrap; gap:12px; font-size:0.8rem; margin-top:20px; padding-top:10px; border-top:1px solid var(--line);">
-              <div style="display:flex; align-items:center; gap:5px;"><span
-                  style="width:12px; height:12px; background:#def7ec; border-radius:3px; display:inline-block; border:1px solid #c6f6d5;"></span>
-                Tepat Waktu</div>
-              <div style="display:flex; align-items:center; gap:5px;"><span
-                  style="width:12px; height:12px; background:#fef08a; border-radius:3px; display:inline-block; border:1px solid #fef08a;"></span>
-                Terlambat</div>
-              <div style="display:flex; align-items:center; gap:5px;"><span
-                  style="width:12px; height:12px; background:#fee2e2; border-radius:3px; display:inline-block; border:1px solid #fca5a5;"></span>
-                Alpha / Mangkir</div>
-              <div style="display:flex; align-items:center; gap:5px;"><span
-                  style="width:12px; height:12px; background:#e0f2fe; border-radius:3px; display:inline-block; border:1px solid #bae6fd;"></span>
-                Libur (OFF)</div>
-              <div style="display:flex; align-items:center; gap:5px;">⚡ Lembur (Overtime)</div>
+              <!-- Calendar Legend -->
+              <div class="gr-calendar-legend">
+                <div class="gr-legend-item"><span class="gr-leg-swatch sw-ok"></span> Tepat Waktu</div>
+                <div class="gr-legend-item"><span class="gr-leg-swatch sw-late"></span> Terlambat</div>
+                <div class="gr-legend-item"><span class="gr-leg-swatch sw-absent"></span> Alpha / Mangkir</div>
+                <div class="gr-legend-item"><span class="gr-leg-swatch sw-off"></span> Libur (OFF)</div>
+                <div class="gr-legend-item"><span class="gr-leg-swatch sw-offwork"></span> Hadir Libur</div>
+                <div class="gr-legend-item">⚡ Lembur (Overtime)</div>
+              </div>
             </div>
           </div>
 
           <!-- Charts Side Panel -->
-          <div style="display:flex; flex-direction:column; gap:20px;">
-
+          <div class="gr-indiv-side">
             <!-- Chart 1: Donut Chart Komposisi Kehadiran -->
-            <div class="card">
-              <div class="card-title">Komposisi Kehadiran</div>
-              <div
-                style="position:relative; height:240px; width:100%; display:flex; justify-content:center; align-items:center;">
+            <div class="gr-chart-card">
+              <div class="gr-card-head">
+                <div>
+                  <div class="gr-card-title">Komposisi Kehadiran</div>
+                  <div class="gr-card-sub">Distribusi status hari pada bulan terpilih</div>
+                </div>
+              </div>
+              <div class="gr-canvas-box-sm gr-canvas-center">
                 <canvas id="chartIndivComposition"></canvas>
               </div>
             </div>
 
             <!-- Chart 2: Tren Waktu Kedatangan -->
-            <div class="card">
-              <div class="card-title">Tren Jam Masuk Kerja (Harian)</div>
-              <div style="position:relative; height:240px; width:100%;">
+            <div class="gr-chart-card">
+              <div class="gr-card-head">
+                <div>
+                  <div class="gr-card-title">Tren Jam Masuk Kerja (Harian)</div>
+                  <div class="gr-card-sub">Titik merah menandakan keterlambatan</div>
+                </div>
+              </div>
+              <div class="gr-canvas-box-sm">
                 <canvas id="chartIndivTimeTrend"></canvas>
               </div>
             </div>
-
           </div>
-
         </div>
       </div>
     </section>
@@ -1402,52 +1579,108 @@
 
     <!-- OVERTIME REPORT (Daytime Special) -->
     <section class="route hidden" id="route-overtime-report">
-      <div class="toolbar" style="margin-bottom: 20px;">
-        <div class="left" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-          <label style="font-weight: 600;">Periode:
-            <input type="date" id="otRepStart" class="input" style="width: auto;">
+      <!-- PLN NPS Corporate Header Banner -->
+      <div class="pln-corp-header">
+        <div class="pln-corp-brand">
+          <div class="pln-corp-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polyline points="12 6 12 12 16 14"></polyline>
+              <path d="M22 12h-2"></path>
+            </svg>
+          </div>
+          <div>
+            <h2 class="pln-corp-title" data-i18n="nav_overtime">Laporan Overtime</h2>
+            <p class="pln-corp-sub">PT PLN Nusantara Power Services • Rekap Lembur Terverifikasi Karyawan Daytime</p>
+          </div>
+        </div>
+        <div class="pln-corp-kpis">
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-label">Karyawan Lembur</span>
+            <strong class="pln-kpi-val" id="otRepTotalEmp">0 Org</strong>
+          </div>
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-label">Total Kejadian</span>
+            <strong class="pln-kpi-val" id="otRepTotalEvents">0 Kali</strong>
+          </div>
+          <div class="pln-kpi-pill accent">
+            <span class="pln-kpi-label">Total Jam Lembur</span>
+            <strong class="pln-kpi-val" id="otRepTotalHours">0j 0m</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unified Corporate Filter & Action Bar -->
+      <div class="toolbar ot-toolbar-card">
+        <div class="ot-filter-row">
+          <label class="pln-field-inline">
+            <span>Dari</span>
+            <input type="date" id="otRepStart" class="pln-input">
           </label>
-          <span style="color: var(--muted);">-</span>
-          <label>
-            <input type="date" id="otRepEnd" class="input" style="width: auto;">
+          <label class="pln-field-inline">
+            <span>Sampai</span>
+            <input type="date" id="otRepEnd" class="pln-input">
           </label>
-          <!-- New Company Filter -->
-          <select id="otRepCompany" class="input" style="width:auto;">
+          <select id="otRepCompany" class="input pln-select">
             <option value="">Semua Perusahaan</option>
           </select>
-          <!-- New Name Filter -->
-          <select id="otRepName" class="input" style="width:auto;">
+          <select id="otRepName" class="input pln-select">
             <option value="">Semua Karyawan</option>
           </select>
-          <button id="btnGenOtReport" class="btn primary">🔍 Tampilkan Laporan</button>
+          <button id="btnGenOtReport" class="btn primary pln-btn-navy">🔍 Tampilkan Laporan</button>
         </div>
-        <div class="right">
-          <button id="btnExportOtPdf" class="btn" style="background: #ef4444; color: white;">📄 Export PDF</button>
+
+        <div class="ot-action-row">
+          <div class="ot-rule-hint">
+            <span>ℹ️ Dihitung akurat dari scan pulang karyawan <b>Grup Daytime</b> melewati jam akhir shift (<b id="otShiftEndInfo">16:00</b>), termasuk lembur lintas tengah malam.</span>
+          </div>
+          <div class="ot-action-buttons">
+            <button id="btnExportOtExcel" class="btn ghost pln-btn-export">⬇️ Export Excel</button>
+            <button id="btnExportOtPdf" class="btn pln-btn-pdf">📄 Export PDF</button>
+          </div>
         </div>
       </div>
 
-      <!-- Summary Cards -->
-      <div class="grid-3" style="margin-bottom: 20px;">
-        <div class="card stat" style="border-left: 4px solid var(--primary-500); padding: 14px 18px;">
-          <div style="font-size: 0.8rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Total Karyawan Lembur</div>
-          <div class="stat-value" id="otRepTotalEmp" style="font-size: 2rem; font-weight: 800; color: var(--primary-700); margin-top: 6px; line-height: 1;">0</div>
+      <!-- Rekap Singkat Per Karyawan (muncul otomatis bila ada data) -->
+      <div class="card ot-summary-card hidden" id="otSummaryCard">
+        <div class="ot-card-head">
+          <div>
+            <div class="ot-card-title">Ringkasan Akumulasi per Karyawan</div>
+            <div class="ot-card-sub">Klik kartu karyawan untuk memfilter rincian hariannya</div>
+          </div>
+          <span class="ot-count-pill" id="otSummaryBadge">0 Karyawan</span>
         </div>
-        <div class="card stat" style="border-left: 4px solid var(--orange-500); padding: 14px 18px;">
-          <div style="font-size: 0.8rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Total Jam Lembur</div>
-          <div class="stat-value" id="otRepTotalHours" style="font-size: 2rem; font-weight: 800; color: var(--orange-600); margin-top: 6px; line-height: 1;">0</div>
-        </div>
+        <div class="ot-summary-grid" id="otSummaryGrid"></div>
       </div>
 
-      <!-- Table -->
-      <div class="card">
-        <div class="card-title">Rincian Lembur</div>
-        <div class="table-wrap">
-          <table class="table" id="tableOtReport">
+      <!-- Tabel Rincian Lembur -->
+      <div class="card ot-table-card">
+        <div class="ot-card-head">
+          <div>
+            <div class="ot-card-title">Rincian Lembur Harian</div>
+            <div class="ot-card-sub" id="otPeriodLabel">Periode aktif</div>
+          </div>
+          <span class="ot-count-pill" id="otRowCountBadge">0 Data</span>
+        </div>
+        <div class="table-wrap ot-table-wrap">
+          <table class="table ot-table" id="tableOtReport">
+            <colgroup>
+              <col class="ocol-date">
+              <col class="ocol-name">
+              <col class="ocol-comp">
+              <col class="ocol-shift">
+              <col class="ocol-in">
+              <col class="ocol-out">
+              <col class="ocol-dur">
+              <col class="ocol-note">
+            </colgroup>
             <thead>
               <tr>
                 <th>TANGGAL</th>
-                <th>NAMA</th>
+                <th>NAMA & NID</th>
+                <th>PERUSAHAAN</th>
                 <th>SHIFT</th>
+                <th>JAM MASUK</th>
                 <th>JAM PULANG</th>
                 <th>DURASI</th>
                 <th>KETERANGAN</th>
@@ -1459,20 +1692,76 @@
       </div>
     </section>
 
-    <!-- LATEST -->
+    <!-- LATEST (INFORMASI TERBARU) -->
     <section class="route hidden" id="route-latest">
-      <div class="toolbar">
-        <div class="left"><button id="btnAddNews" class="btn primary">＋ Tambah Info</button></div>
+      <!-- PLN NPS Corporate Header Banner -->
+      <div class="pln-corp-header">
+        <div class="pln-corp-brand">
+          <div class="pln-corp-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+          </div>
+          <div>
+            <h1 class="pln-corp-title">Informasi Terbaru</h1>
+            <div class="pln-corp-sub">PT PLN Nusantara Power Services &bull; Pengumuman Resmi, Memo Operasional &amp; Pembaruan Lapangan</div>
+          </div>
+        </div>
+        <div class="pln-corp-kpis">
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-lbl">Total Info</span>
+            <span class="pln-kpi-val" id="newsKpiTotal">0</span>
+          </div>
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-lbl">Bulan Ini</span>
+            <span class="pln-kpi-val" id="newsKpiMonth">0</span>
+          </div>
+          <div class="pln-kpi-pill accent">
+            <span class="pln-kpi-lbl">Bertautan</span>
+            <span class="pln-kpi-val" id="newsKpiLinks">0</span>
+          </div>
+        </div>
       </div>
-      <div class="card">
-        <div class="table-wrap">
-          <table class="table" id="tableNews">
+
+      <!-- Toolbar Card -->
+      <div class="info-toolbar-card">
+        <div class="info-toolbar-left">
+          <button id="btnAddNews" class="btn pln-btn-navy">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            Tambah Info
+          </button>
+          <span class="info-toolbar-hint">Informasi yang ditambahkan otomatis tampil pada papan berita Dasbor.</span>
+        </div>
+        <div class="info-search-wrap">
+          <svg class="info-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input type="text" id="newsSearch" class="info-search-input" placeholder="Cari judul atau isi informasi...">
+        </div>
+      </div>
+
+      <!-- Table Card -->
+      <div class="info-table-card">
+        <div class="info-card-head">
+          <div>
+            <div class="info-card-title">Daftar Informasi &amp; Pengumuman</div>
+            <div class="info-card-sub">Diurutkan dari pembaruan paling baru</div>
+          </div>
+          <span class="info-count-pill" id="newsCountPill">0 Info</span>
+        </div>
+        <div class="info-table-wrap">
+          <table class="info-table" id="tableNews">
+            <colgroup>
+              <col class="ncol-time">
+              <col class="ncol-title">
+              <col class="ncol-detail">
+              <col class="ncol-act">
+            </colgroup>
             <thead>
               <tr>
                 <th>WAKTU</th>
-                <th>JUDUL</th>
-                <th>DETAIL</th>
-                <th style="text-align:right; padding-right:16px">AKSI</th>
+                <th>JUDUL INFORMASI</th>
+                <th>DETAIL &amp; TAUTAN</th>
+                <th class="th-right">AKSI</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -1481,23 +1770,78 @@
       </div>
     </section>
 
-    <!-- BARU: EDUCATION -->
+    <!-- BARU: EDUCATION (EDUKASI) -->
     <section class="route hidden" id="route-education">
-      <div class="toolbar">
-        <div class="left">
-          <button id="btnAddEdu" class="btn primary">＋ Tambah Education</button>
+      <!-- PLN NPS Corporate Header Banner -->
+      <div class="pln-corp-header">
+        <div class="pln-corp-brand">
+          <div class="pln-corp-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+            </svg>
+          </div>
+          <div>
+            <h1 class="pln-corp-title">Edukasi &amp; Safety Briefing</h1>
+            <div class="pln-corp-sub">PT PLN Nusantara Power Services &bull; Materi K3, Panduan Operasional &amp; Pembelajaran Berkala</div>
+          </div>
+        </div>
+        <div class="pln-corp-kpis">
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-lbl">Total Materi</span>
+            <span class="pln-kpi-val" id="eduKpiTotal">0</span>
+          </div>
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-lbl">Bulan Ini</span>
+            <span class="pln-kpi-val" id="eduKpiMonth">0</span>
+          </div>
+          <div class="pln-kpi-pill accent">
+            <span class="pln-kpi-lbl">Dengan Visual</span>
+            <span class="pln-kpi-val" id="eduKpiImages">0</span>
+          </div>
         </div>
       </div>
-      <div class="card">
-        <div class="table-wrap">
-          <table class="table" id="tableEdu">
+
+      <!-- Toolbar Card -->
+      <div class="info-toolbar-card">
+        <div class="info-toolbar-left">
+          <button id="btnAddEdu" class="btn pln-btn-navy">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            Tambah Edukasi
+          </button>
+          <span class="info-toolbar-hint">Materi edukasi tampil otomatis pada highlight keselamatan Dasbor.</span>
+        </div>
+        <div class="info-search-wrap">
+          <svg class="info-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input type="text" id="eduSearch" class="info-search-input" placeholder="Cari judul atau ringkasan materi...">
+        </div>
+      </div>
+
+      <!-- Table Card -->
+      <div class="info-table-card">
+        <div class="info-card-head">
+          <div>
+            <div class="info-card-title">Katalog Materi Edukasi</div>
+            <div class="info-card-sub">Klik thumbnail gambar untuk membuka pratinjau penuh</div>
+          </div>
+          <span class="info-count-pill" id="eduCountPill">0 Materi</span>
+        </div>
+        <div class="info-table-wrap">
+          <table class="info-table edu-table" id="tableEdu">
+            <colgroup>
+              <col class="ecol-time">
+              <col class="ecol-title">
+              <col class="ecol-detail">
+              <col class="ecol-img">
+              <col class="ecol-act">
+            </colgroup>
             <thead>
               <tr>
-                <th>Waktu</th>
-                <th>Judul</th>
-                <th>Detail</th>
-                <th>Gambar</th>
-                <th style="width:140px">Aksi</th>
+                <th>WAKTU</th>
+                <th>JUDUL MATERI</th>
+                <th>DETAIL PEMBELAJARAN</th>
+                <th class="th-center">GAMBAR</th>
+                <th class="th-right">AKSI</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -1506,91 +1850,162 @@
       </div>
     </section>
 
-    <!-- BARU: INVENTORY -->
+    <!-- BARU: INVENTORY (KELUAR MASUK BARANG) -->
     <section class="route hidden" id="route-inventory">
-      <div class="card">
-        <div class="card-title">Keluar Masuk Barang</div>
-        <div class="toolbar" style="flex-wrap: wrap; gap: 10px;">
-          <div class="left" style="display:flex; gap:10px; align-items:center;">
-            <button id="btnOpenInv" class="btn primary" onclick="window.openInvModal()">＋ Buat Laporan</button>
-            <div
-              style="display:flex; align-items:center; gap:5px; margin-left:10px; padding-left:10px; border-left:1px solid #ddd;">
-              <small>Periode:</small>
-              <input type="date" id="invDateStart" class="input small">
-              <span>-</span>
-              <input type="date" id="invDateEnd" class="input small">
-              <button id="btnExportInvPDF" class="btn small outline" title="Download PDF"
-                style="display:flex; align-items:center; gap:5px">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
-                  <path
-                    d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z" />
-                  <path
-                    d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z" />
-                </svg> PDF
-              </button>
-              <button id="btnSyncInv" class="btn small outline" title="Paksa Sync ke Cloud"
-                onclick="window.forceSyncInventory()"
-                style="display:flex; align-items:center; gap:5px; color:#059669; border-color:#059669;">
-                🔄 Sync
-              </button>
-              <button id="btnInvTemplate" class="btn small outline" onclick="window.downloadInventoryTemplate()"
-                title="Download Template Excel"
-                style="display:flex; align-items:center; gap:5px; color:#2563eb; border-color:#2563eb;">
-                📄 Template
-              </button>
-              <input type="file" id="fileInvImport" accept=".xlsx,.xls" hidden
-                onchange="window.importInventoryExcel(this)">
-              <button id="btnInvImport" class="btn small outline"
-                onclick="document.getElementById('fileInvImport').click()" title="Import data dari Excel"
-                style="display:flex; align-items:center; gap:5px; color:#2563eb; border-color:#2563eb;">
-                ⬆️ Import
-              </button>
-              <button id="btnBackupInv" class="btn small outline" onclick="window.backupInventoryCSV()"
-                title="Download data untuk upload manual"
-                style="display:flex; align-items:center; gap:5px; color:#d97706; border-color:#d97706;">
-                💾 Backup CSV
-              </button>
-            </div>
+      <!-- PLN NPS Corporate Header Banner -->
+      <div class="pln-corp-header">
+        <div class="pln-corp-brand">
+          <div class="pln-corp-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+              <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+              <line x1="12" y1="22.08" x2="12" y2="12"></line>
+            </svg>
           </div>
-          <div class="right">
-            <input type="text" id="invSearch" class="search" placeholder="Cari barang...">
+          <div>
+            <h1 class="pln-corp-title">Keluar Masuk Barang</h1>
+            <div class="pln-corp-sub">PT PLN Nusantara Power Services &bull; Pencatatan Logistik, Material &amp; Kontrol Gerbang</div>
           </div>
         </div>
-        <!-- Summary Cards Keluar Masuk Barang -->
-        <div class="grid-3" style="margin-bottom: 20px;">
-          <div class="card stat" style="border-left: 4px solid var(--success); padding: 14px 18px;">
-            <div style="font-size: 0.8rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Barang Masuk (IN)</div>
-            <div class="stat-value" id="invSummaryIn" style="font-size: 2rem; font-weight: 800; color: var(--success); margin-top: 6px; line-height: 1;">0</div>
+        <div class="pln-corp-kpis">
+          <div class="pln-kpi-pill warn">
+            <span class="pln-kpi-lbl">Di Lokasi</span>
+            <span class="pln-kpi-val" id="invHdrOnSite">0</span>
           </div>
-          <div class="card stat" style="border-left: 4px solid var(--danger); padding: 14px 18px;">
-            <div style="font-size: 0.8rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Barang Keluar (OUT)</div>
-            <div class="stat-value" id="invSummaryOut" style="font-size: 2rem; font-weight: 800; color: var(--danger); margin-top: 6px; line-height: 1;">0</div>
+          <div class="pln-kpi-pill accent">
+            <span class="pln-kpi-lbl">Sudah Keluar</span>
+            <span class="pln-kpi-val" id="invHdrOut">0</span>
           </div>
-          <div class="card stat" style="border-left: 4px solid var(--primary-500); padding: 14px 18px;">
-            <div style="font-size: 0.8rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Total Transaksi</div>
-            <div class="stat-value" id="invSummaryTotal" style="font-size: 2rem; font-weight: 800; color: var(--primary-700); margin-top: 6px; line-height: 1;">0</div>
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-lbl">Total Log</span>
+            <span class="pln-kpi-val" id="invHdrTotal">0</span>
           </div>
         </div>
-        <div class="table-wrap">
-          <table class="table">
+      </div>
+
+      <!-- Corporate Toolbar Card -->
+      <div class="inv-toolbar-card">
+        <div class="inv-filter-row">
+          <button type="button" id="btnOpenInv" class="btn pln-btn-navy" onclick="window.openInvModal()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            Buat Laporan
+          </button>
+
+          <div class="pln-field-inline">
+            <label for="invDateStart">Periode</label>
+            <input type="date" id="invDateStart" class="pln-input">
+            <span class="inv-date-sep">s/d</span>
+            <input type="date" id="invDateEnd" class="pln-input">
+          </div>
+
+          <select id="invStatusFilter" class="pln-select" title="Filter Status Barang">
+            <option value="">Semua Status</option>
+            <option value="onsite">Masih di Lokasi</option>
+            <option value="checked_out">Sudah Check-Out</option>
+            <option value="direct_out">Langsung Keluar (OUT)</option>
+          </select>
+
+          <div class="inv-search-wrap">
+            <svg class="inv-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="invSearch" class="inv-search-input" placeholder="Cari barang, pembawa, perusahaan...">
+          </div>
+        </div>
+
+        <div class="inv-action-row">
+          <span class="inv-toolbar-hint">Gunakan tombol <b>Check-Out</b> pada baris barang masuk saat barang meninggalkan area pembangkit.</span>
+          <div class="inv-util-buttons">
+            <button type="button" id="btnExportInvPDF" class="btn pln-btn-pdf" title="Download PDF">
+              📄 Export PDF
+            </button>
+            <button type="button" id="btnSyncInv" class="btn pln-btn-cyan" title="Paksa Sync ke Cloud" onclick="window.forceSyncInventory()">
+              🔄 Sync
+            </button>
+            <button type="button" id="btnInvTemplate" class="btn pln-btn-outline" onclick="window.downloadInventoryTemplate()" title="Download Template Excel">
+              📑 Template
+            </button>
+            <input type="file" id="fileInvImport" accept=".xlsx,.xls" hidden onchange="window.importInventoryExcel(this)">
+            <button type="button" id="btnInvImport" class="btn pln-btn-outline" onclick="document.getElementById('fileInvImport').click()" title="Import data dari Excel">
+              ⬆️ Import
+            </button>
+            <button type="button" id="btnBackupInv" class="btn pln-btn-export" onclick="window.backupInventoryCSV()" title="Download backup CSV">
+              💾 Backup CSV
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Summary KPI Cards -->
+      <div class="inv-kpi-grid">
+        <div class="inv-kpi-card kpi-green">
+          <div class="inv-kpi-top">
+            <span class="inv-kpi-label">Barang Masuk (IN)</span>
+            <span class="inv-kpi-ico" aria-hidden="true">📥</span>
+          </div>
+          <div class="inv-kpi-val" id="invSummaryIn">0</div>
+          <div class="inv-kpi-sub" id="invSummaryInSub">0 masih di lokasi • 0 sudah keluar</div>
+        </div>
+
+        <div class="inv-kpi-card kpi-red">
+          <div class="inv-kpi-top">
+            <span class="inv-kpi-label">Barang Keluar (OUT)</span>
+            <span class="inv-kpi-ico" aria-hidden="true">📤</span>
+          </div>
+          <div class="inv-kpi-val" id="invSummaryOut">0</div>
+          <div class="inv-kpi-sub" id="invSummaryOutSub">0 check-out • 0 langsung keluar</div>
+        </div>
+
+        <div class="inv-kpi-card kpi-navy">
+          <div class="inv-kpi-top">
+            <span class="inv-kpi-label">Total Transaksi</span>
+            <span class="inv-kpi-ico" aria-hidden="true">📦</span>
+          </div>
+          <div class="inv-kpi-val" id="invSummaryTotal">0</div>
+          <div class="inv-kpi-sub" id="invSummaryTotalSub">Seluruh riwayat keluar masuk barang</div>
+        </div>
+      </div>
+
+      <!-- Inventory Table Card -->
+      <div class="inv-table-card">
+        <div class="inv-card-head">
+          <div>
+            <div class="inv-card-title">Log Riwayat Keluar Masuk Barang</div>
+            <div class="inv-card-sub">Diurutkan dari catatan paling baru &bull; Klik foto untuk memperbesar</div>
+          </div>
+          <span class="inv-count-pill" id="invCountPill">0 Transaksi</span>
+        </div>
+        <div class="inv-table-wrap">
+          <table class="inv-table">
+            <colgroup>
+              <col class="icol-no">
+              <col class="icol-date">
+              <col class="icol-in">
+              <col class="icol-out">
+              <col class="icol-carrier">
+              <col class="icol-comp">
+              <col class="icol-item">
+              <col class="icol-photo">
+              <col class="icol-dest">
+              <col class="icol-officer">
+              <col class="icol-act">
+            </colgroup>
             <thead>
               <tr>
-                <th>No</th>
+                <th class="th-center">No</th>
                 <th>Tanggal</th>
-                <th>Jam Masuk</th>
-                <th>Jam Keluar</th>
-                <th>Nama Pembawa</th>
-                <th>Perusahaan / Ekspedisi</th>
-                <th>Jenis Barang & Jumlah</th>
-                <th>Foto</th>
-                <th>Tujuan / Penerima</th>
-                <th>Petugas Sekuriti</th>
-                <th>Aksi</th>
+                <th class="th-center">Masuk</th>
+                <th class="th-center">Keluar</th>
+                <th>Pembawa &amp; Status</th>
+                <th>Perusahaan</th>
+                <th>Jenis Barang &amp; Jumlah</th>
+                <th class="th-center">Foto</th>
+                <th>Tujuan</th>
+                <th>Petugas</th>
+                <th class="th-right">Aksi</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td colspan="11" class="muted" style="text-align:center; padding: 20px;">Belum ada data log barang.</td>
+                <td colspan="11" class="inv-empty-cell">Belum ada data log barang.</td>
               </tr>
             </tbody>
           </table>
@@ -1598,66 +2013,131 @@
       </div>
     </section>
 
-    <!-- ANALYSIS (BREAK) -->
+    <!-- ANALYSIS (ANALISIS IZIN & ISTIRAHAT) -->
     <section class="route hidden" id="route-analysis">
-      <div class="header-modern" style="margin-bottom:20px;">
-        <div class="header-content">
-          <h1 class="header-title">Analisis Izin & Istirahat</h1>
-          <div class="header-subtitle"><span data-i18n="analysis_subtitle">Laporan frekuensi izin keluar karyawan
-              berdasarkan periode.</span></div>
+      <!-- PLN NPS Corporate Header Banner -->
+      <div class="pln-corp-header">
+        <div class="pln-corp-brand">
+          <div class="pln-corp-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
+          </div>
+          <div>
+            <h1 class="pln-corp-title">Analisis Izin &amp; Istirahat</h1>
+            <div class="pln-corp-sub" data-i18n="analysis_subtitle">PT PLN Nusantara Power Services &bull; Audit Frekuensi &amp; Durasi Izin Keluar Karyawan</div>
+          </div>
+        </div>
+        <div class="pln-corp-kpis">
+          <div class="pln-kpi-pill">
+            <span class="pln-kpi-lbl">Periode</span>
+            <span class="pln-kpi-val" id="anlHdrPeriod">-</span>
+          </div>
+          <div class="pln-kpi-pill accent">
+            <span class="pln-kpi-lbl">Total Sesi</span>
+            <span class="pln-kpi-val" id="anlHdrSessions">0</span>
+          </div>
+          <div class="pln-kpi-pill warn">
+            <span class="pln-kpi-lbl">Belum Kembali</span>
+            <span class="pln-kpi-val" id="anlHdrPending">0</span>
+          </div>
         </div>
       </div>
 
-      <div class="card toolbar" style="margin-bottom: 20px;">
-        <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;">
-          <label class="compact">
-            <span class="label">Bulan</span>
-            <input type="month" id="filterAnalysisMonth" class="input-sm">
-          </label>
-          <label class="compact">
-            <span class="label">Perusahaan</span>
-            <select id="filterAnalysisCompany" class="input-sm">
-              <option value="">Semua Perusahaan</option>
-            </select>
-          </label>
-          <button onclick="renderBreakAnalysis()" class="btn primary" style="height:38px;">🔍 Tampilkan</button>
-          <button onclick="exportBreakAnalysisPDF()" class="btn" style="height:38px; border:1px solid #ccc;">📄 Download
-            PDF</button>
+      <!-- Filter Toolbar Card -->
+      <div class="anl-toolbar-card">
+        <div class="anl-filter-row">
+          <div class="pln-field-inline">
+            <label for="filterAnalysisMonth">Bulan</label>
+            <input type="month" id="filterAnalysisMonth" class="pln-input">
+          </div>
+
+          <select id="filterAnalysisCompany" class="pln-select" title="Filter Perusahaan">
+            <option value="">Semua Perusahaan</option>
+          </select>
+
+          <div class="anl-search-wrap">
+            <svg class="anl-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="filterAnalysisSearch" class="anl-search-input" placeholder="Cari nama atau NID...">
+          </div>
+
+          <div class="anl-toolbar-actions">
+            <button type="button" onclick="renderBreakAnalysis()" class="btn pln-btn-navy">
+              🔍 Tampilkan
+            </button>
+            <button type="button" onclick="exportBreakAnalysisPDF()" class="btn pln-btn-pdf">
+              📄 Download PDF
+            </button>
+          </div>
+        </div>
+        <div class="anl-accuracy-note">
+          Pasangan <b>Izin Keluar → Kembali</b> terverifikasi lintas tanggal (anti double-tap &lt;2 menit, batas wajar sesi ≤12 jam, memutus sesi antar pergantian shift).
         </div>
       </div>
 
-      <!-- Summary Cards Analisis Izin & Istirahat -->
-      <div class="grid-3" id="analysisSummaryCards" style="margin-bottom: 20px; display: none;">
-        <div class="card stat" style="border-left: 4px solid var(--primary-500); padding: 14px 18px;">
-          <div style="font-size: 0.8rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Total Karyawan Izin</div>
-          <div class="stat-value" id="analysisSummaryTotalEmp" style="font-size: 2rem; font-weight: 800; color: var(--primary-700); margin-top: 6px; line-height: 1;">0</div>
+      <!-- Summary KPI Cards -->
+      <div class="anl-kpi-grid" id="analysisSummaryCards">
+        <div class="anl-kpi-card kpi-navy">
+          <div class="anl-kpi-top">
+            <span class="anl-kpi-label">Total Karyawan Izin</span>
+            <span class="anl-kpi-ico" aria-hidden="true">👥</span>
+          </div>
+          <div class="anl-kpi-val" id="analysisSummaryTotalEmp">0</div>
+          <div class="anl-kpi-sub" id="analysisSummaryTotalEmpSub">0 perusahaan tercatat</div>
         </div>
-        <div class="card stat" style="border-left: 4px solid var(--orange-500); padding: 14px 18px;">
-          <div style="font-size: 0.8rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Total Frekuensi Izin</div>
-          <div class="stat-value" id="analysisSummaryTotalFreq" style="font-size: 2rem; font-weight: 800; color: var(--orange-600); margin-top: 6px; line-height: 1;">0</div>
+
+        <div class="anl-kpi-card kpi-amber">
+          <div class="anl-kpi-top">
+            <span class="anl-kpi-label">Total Frekuensi Izin</span>
+            <span class="anl-kpi-ico" aria-hidden="true">🔁</span>
+          </div>
+          <div class="anl-kpi-val" id="analysisSummaryTotalFreq">0</div>
+          <div class="anl-kpi-sub" id="analysisSummaryTotalFreqSub">0 selesai • 0 belum kembali</div>
         </div>
-        <div class="card stat" style="border-left: 4px solid var(--success); padding: 14px 18px;">
-          <div style="font-size: 0.8rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Rata-rata Durasi Izin</div>
-          <div class="stat-value" id="analysisSummaryAvgDuration" style="font-size: 2rem; font-weight: 800; color: var(--success); margin-top: 6px; line-height: 1;">—</div>
+
+        <div class="anl-kpi-card kpi-green">
+          <div class="anl-kpi-top">
+            <span class="anl-kpi-label">Rata-rata Durasi Izin</span>
+            <span class="anl-kpi-ico" aria-hidden="true">⏱️</span>
+          </div>
+          <div class="anl-kpi-val" id="analysisSummaryAvgDuration">—</div>
+          <div class="anl-kpi-sub" id="analysisSummaryAvgDurationSub">Belum ada sesi selesai</div>
         </div>
       </div>
 
-      <div class="card">
-        <div class="table-wrap">
-          <table class="table" id="tableAnalysis">
+      <!-- Analysis Table Card -->
+      <div class="anl-table-card">
+        <div class="anl-card-head">
+          <div>
+            <div class="anl-card-title">Peringkat Frekuensi Izin Keluar Karyawan</div>
+            <div class="anl-card-sub">Durasi &gt;60 menit dan status belum kembali ditandai khusus untuk pengawasan</div>
+          </div>
+          <span class="anl-count-pill" id="anlCountPill">0 Karyawan</span>
+        </div>
+        <div class="anl-table-wrap">
+          <table class="anl-table" id="tableAnalysis">
+            <colgroup>
+              <col class="acol-rank">
+              <col class="acol-nid">
+              <col class="acol-name">
+              <col class="acol-comp">
+              <col class="acol-freq">
+              <col class="acol-detail">
+            </colgroup>
             <thead>
               <tr>
-                <th style="width:50px;">Rank</th>
+                <th class="th-center">Rank</th>
                 <th>NID</th>
                 <th>Nama Karyawan</th>
                 <th>Perusahaan</th>
-                <th style="text-align:center;">Total Izin Keluar</th>
-                <th>Keterangan</th>
+                <th class="th-center">Total Izin</th>
+                <th>Riwayat Sesi &amp; Durasi</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td colspan="6" class="muted" style="text-align:center;">Silakan pilih bulan dan klik Tampilkan.</td>
+                <td colspan="6" class="anl-empty-cell">Memuat data analisis izin...</td>
               </tr>
             </tbody>
           </table>
@@ -1667,45 +2147,101 @@
 
     <!-- EMERGENCY MUSTER LIST (SAFETY) -->
     <section class="route hidden" id="route-emergency">
-      <div class="header-modern"
-        style="margin-bottom:20px; background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%); color:white;">
-        <div class="header-content">
-          <h1 class="header-title" style="font-size:1.8rem; font-weight:900; letter-spacing:1px;">DAFTAR TITIK KUMPUL
-            (MUSTER POINT)</h1>
-          <div class="header-subtitle" style="color:rgba(255,255,255,0.9);">
-            DAFTAR PERSONIL AKTIF DI LOKASI UNTUK EVAKUASI DARURAT
+      <!-- High-Alert PLN NPS Safety Header Banner -->
+      <div class="emg-corp-header">
+        <div class="emg-corp-brand">
+          <div class="emg-corp-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+          </div>
+          <div>
+            <div class="emg-k3-tag">PT PLN NUSANTARA POWER SERVICES &bull; K3L TANGGAP DARURAT</div>
+            <h1 class="emg-corp-title">DAFTAR TITIK KUMPUL (MUSTER POINT)</h1>
+            <div class="emg-corp-sub">Daftar personil aktif di lokasi (rolling 24 jam termasuk Shift Malam) untuk evakuasi darurat</div>
           </div>
         </div>
-        <div class="header-right">
-          <div style="text-align:right;">
-            <div style="font-size:0.8rem; font-weight:600; text-transform:uppercase;">Total Jiwa (Live)</div>
-            <div id="musterTotalCount" style="font-size:2.5rem; font-weight:800; line-height:1;">0</div>
+
+        <div class="emg-corp-kpis">
+          <div class="emg-kpi-pill emg-kpi-live">
+            <span class="emg-kpi-lbl">Total Jiwa</span>
+            <span class="emg-kpi-val" id="musterTotalCount">0</span>
+          </div>
+          <div class="emg-kpi-pill">
+            <span class="emg-kpi-lbl">Terverifikasi</span>
+            <span class="emg-kpi-val" id="musterVerifiedCount">0 / 0</span>
+          </div>
+          <div class="emg-kpi-pill">
+            <span class="emg-kpi-lbl">Izin Keluar</span>
+            <span class="emg-kpi-val" id="musterBreakCount">0</span>
+          </div>
+          <div class="emg-kpi-pill">
+            <span class="emg-kpi-lbl">Perusahaan</span>
+            <span class="emg-kpi-val" id="musterCompanyCount">0</span>
           </div>
         </div>
       </div>
 
-      <div class="card toolbar" style="margin-bottom:20px; border-left: 5px solid #ef4444;">
-        <div class="left" style="display:flex; align-items:center; gap:15px;">
-          <h3 id="musterDate" style="margin:0; color:#333;">-</h3>
+      <!-- Control & Filter Bar -->
+      <div class="emg-toolbar-card">
+        <div class="emg-toolbar-top">
+          <div class="emg-live-meta">
+            <span class="emg-live-dot" aria-hidden="true"></span>
+            <h3 id="musterDate">-</h3>
+          </div>
+          <div class="emg-toolbar-actions">
+            <button type="button" id="btnRefreshMuster" onclick="window.refreshMusterList()" class="btn emg-btn-outline">
+              🔄 Refresh Live
+            </button>
+            <button type="button" onclick="printMusterList()" class="btn emg-btn-print">
+              🖨️ CETAK DAFTAR (PRINT)
+            </button>
+          </div>
         </div>
-        <div class="right">
-          <button onclick="toast('Memperbarui data...'); window.pullAll()" class="btn" style="border:1px solid #ccc;">🔄
-            Refresh</button>
-          <button onclick="printMusterList()" class="btn primary" style="background:#ef4444; border-color:#ef4444;">🖨️
-            CETAK DAFTAR (PRINT)</button>
+
+        <div class="emg-filter-row">
+          <select id="musterCompanyFilter" class="pln-select" title="Filter Perusahaan">
+            <option value="">Semua Perusahaan</option>
+          </select>
+          <div class="emg-search-wrap">
+            <svg class="emg-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="musterSearch" class="emg-search-input" placeholder="Cari nama, NID, atau perusahaan di titik kumpul...">
+          </div>
         </div>
+
+        <!-- Quick Company Breakdown Chips -->
+        <div id="musterCompanyChips" class="emg-chips-bar hidden"></div>
       </div>
 
-      <div class="card">
-        <div class="table-wrap">
-          <table class="table" id="tableMuster">
-            <thead style="background:#fecaca;">
+      <!-- Emergency Roll-Call Table Card -->
+      <div class="emg-table-card card">
+        <div class="emg-card-head">
+          <div>
+            <div class="emg-card-title">Daftar Absensi Evakuasi Personil Aktif</div>
+            <div class="emg-card-sub">Diurutkan berdasarkan Perusahaan &rarr; Nama untuk mempercepat pengecekan di Titik Kumpul</div>
+          </div>
+          <span class="emg-count-pill" id="musterShownPill">0 Personil Aktif</span>
+        </div>
+        <div class="table-wrap emg-table-wrap">
+          <table class="table emg-table" id="tableMuster">
+            <colgroup>
+              <col class="mcol-check">
+              <col class="mcol-time">
+              <col class="mcol-name">
+              <col class="mcol-comp">
+              <col class="mcol-shift">
+              <col class="mcol-loc">
+            </colgroup>
+            <thead>
               <tr>
-                <th style="color:#7f1d1d;">JAM MASUK</th>
-                <th style="color:#7f1d1d;">NAMA & ID</th>
-                <th style="color:#7f1d1d;">PERUSAHAAN</th>
-                <th style="color:#7f1d1d;">SHIFT</th>
-                <th style="color:#7f1d1d;">LOKASI TERAKHIR</th>
+                <th class="th-center">CEK</th>
+                <th>JAM MASUK</th>
+                <th>NAMA &amp; NID</th>
+                <th>PERUSAHAAN</th>
+                <th>SHIFT</th>
+                <th>LOKASI &amp; SCAN TERAKHIR</th>
               </tr>
             </thead>
             <tbody id="musterListBody">
@@ -2013,39 +2549,10 @@
     (function () { })();
   </script>
 
-  <!-- >>> BARU: sinkron jumlah “(N terakhir hari ini)” di header tabel recent <<< -->
-  <script>
-    (function () {
-      function getLocal(key, fallback = []) {
-        try { return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback)); }
-        catch { return fallback; }
-      }
-      function startOfTodayMs() {
-        const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime();
-      }
-      function computeCount() {
-        const att = (window.attendance && Array.isArray(window.attendance))
-          ? window.attendance
-          : getLocal('SA_ATTENDANCE', []);
-        const sod = startOfTodayMs();
-        const today = att.filter(a => Number(a.ts || 0) >= sod);
-        return Math.min(3, today.length);
-      }
-      function setHeader() {
-        if (document.hidden) return;
-        const c = computeCount();
-        const count = document.getElementById('recentCount');
-        if (count) { count.textContent = `(${c} terakhir hari ini)`; }
-      }
-      document.addEventListener('DOMContentLoaded', setHeader);
-      window.addEventListener('attendance:update', setHeader);
-      window.addEventListener('attendance:changed', setHeader);
-      setInterval(setHeader, 15000);
-    })();
-  </script>
-  <script src="js/report.js?v=perf_v2" defer></script>
-  <script src="js/safety.js?v=perf_v2" defer></script>
-  <script src="js/db.js?v=perf_v2" defer></script>
+  <!-- #recentCount kini diperbarui langsung dan akurat oleh renderDashboard() di app.js -->
+  <script src="js/report.js?v=perf_v19" defer></script>
+  <script src="js/safety.js?v=perf_v19" defer></script>
+  <script src="js/db.js?v=perf_v19" defer></script>
   <!-- App utama -->
   <!-- Script App utama dipindah ke paling bawah agar tidak double load -->
 
@@ -2165,9 +2672,9 @@
     </div>
   </nav>
 
-  <script src="js/utils.js?v=perf_v5" defer></script>
-  <script src="app.js?v=perf_v5" defer></script>
-  <script src="mobile-stats.js?v=perf_v5" defer></script>
+  <script src="js/utils.js?v=perf_v19" defer></script>
+  <script src="app.js?v=perf_v19" defer></script>
+  <script src="mobile-stats.js?v=perf_v19" defer></script>
 </body>
 
 </html>
