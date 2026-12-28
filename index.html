@@ -19,7 +19,7 @@
     rel="stylesheet">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="styles.css?v=perf_v21" />
+  <link rel="stylesheet" href="styles.css?v=perf_v22" />
 
   <!-- Swiper JS & CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css" />
@@ -1304,6 +1304,13 @@
           <button id="btnImportEmp" class="btn emp-btn-outline" data-i18n="btn_import">⬆️ Import Excel</button>
           <button id="btnExportEmp" class="btn ghost emp-btn-export" data-i18n="btn_export">⬇️ Export Excel</button>
           <button id="btnTemplateEmp" class="btn ghost emp-btn-outline" data-i18n="btn_template">📄 Unduh Template</button>
+          <button type="button" id="btnCheckDormantEmp" class="btn emp-btn-dormant" onclick="window.openDormantModal && window.openDormantModal()" title="Cari karyawan aktif yang lama tidak scan untuk dinonaktifkan massal">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <polyline points="12 7 12 12 15 14"></polyline>
+            </svg>
+            Cek Tidak Scan
+          </button>
           <button id="btnSyncEmp" class="btn primary emp-btn-sync" title="Upload data lokal ke Cloud">☁️ Sync Cloud</button>
         </div>
         <div class="right emp-filters-group">
@@ -1334,6 +1341,96 @@
       <div id="employeeListContainer" class="company-stack">
         <!-- Content will be rendered by JS -->
       </div>
+
+      <!-- Floating Bulk Action Bar (Opsi 1: Non-Aktifkan / Aktifkan Massal) -->
+      <div id="empBulkActionBar" class="emp-bulk-bar hidden" role="region" aria-label="Aksi Massal Karyawan">
+        <div class="emp-bulk-left">
+          <span class="emp-bulk-count" id="empBulkCountBadge">0</span>
+          <div class="emp-bulk-text">
+            <strong>Karyawan Dipilih</strong>
+            <small id="empBulkBreakdown">0 Aktif • 0 Non-Aktif</small>
+          </div>
+        </div>
+        <div class="emp-bulk-actions">
+          <button type="button" id="btnBulkDeactivate" class="emp-bulk-btn btn-bulk-danger" onclick="window.runBulkStatusUpdate('Non-Aktif')">
+            Non-Aktifkan
+          </button>
+          <button type="button" id="btnBulkActivate" class="emp-bulk-btn btn-bulk-success hidden" onclick="window.runBulkStatusUpdate('Aktif')">
+            Aktifkan Kembali
+          </button>
+          <button type="button" id="btnBulkClear" class="emp-bulk-btn btn-bulk-ghost" onclick="window.clearEmpSelection()">
+            Batal
+          </button>
+        </div>
+      </div>
+
+      <!-- Modal Deteksi Karyawan Tidak Pernah Scan (Opsi 2) -->
+      <dialog id="dormantEmpModal" class="modal dormant-modal">
+        <div class="dormant-modal-head">
+          <div class="dormant-head-copy">
+            <h3>Deteksi Karyawan Tidak Pernah Scan</h3>
+            <p>Cek karyawan berstatus Aktif yang sudah lama tidak melakukan tap gerbang untuk dinonaktifkan massal</p>
+          </div>
+          <button type="button" class="dormant-close-btn" onclick="document.getElementById('dormantEmpModal').close()" aria-label="Tutup">×</button>
+        </div>
+
+        <div class="dormant-controls">
+          <div class="dormant-ctrl-field">
+            <label for="dormantDaysSelect">Tidak Scan Selama</label>
+            <select id="dormantDaysSelect" class="input">
+              <option value="14">&gt; 14 Hari Terakhir</option>
+              <option value="30" selected>&gt; 30 Hari Terakhir</option>
+              <option value="60">&gt; 60 Hari Terakhir</option>
+              <option value="90">&gt; 90 Hari Terakhir</option>
+              <option value="never">Tidak Ada Log Sama Sekali (90h+)</option>
+            </select>
+          </div>
+          <div class="dormant-ctrl-field">
+            <label for="dormantCompanyFilter">Filter Perusahaan</label>
+            <select id="dormantCompanyFilter" class="input">
+              <option value="">Semua Perusahaan</option>
+            </select>
+          </div>
+          <div class="dormant-ctrl-field dormant-search-field">
+            <label for="dormantSearchInput">Cari Nama / NID</label>
+            <input type="search" id="dormantSearchInput" class="input" placeholder="Ketik nama atau NID...">
+          </div>
+          <button type="button" id="btnRunDormantCheck" class="btn primary dormant-scan-btn" onclick="window.runDormantScan(true)">
+            🔍 Cek Ulang Cloud
+          </button>
+        </div>
+
+        <div class="dormant-summary-bar">
+          <span id="dormantStatusText">Siap memeriksa riwayat absensi...</span>
+          <span class="dormant-sel-pill" id="dormantSelectedPill">0 dipilih</span>
+        </div>
+
+        <div class="dormant-table-wrap">
+          <table class="dormant-table">
+            <thead>
+              <tr>
+                <th style="width:38px; text-align:center;">
+                  <input type="checkbox" id="dormantCheckAll" title="Pilih Semua">
+                </th>
+                <th>NID</th>
+                <th>Nama &amp; Jabatan</th>
+                <th>Perusahaan</th>
+                <th>Terakhir Scan</th>
+              </tr>
+            </thead>
+            <tbody id="dormantTableBody">
+              <tr><td colspan="5" class="dormant-empty">Memuat data...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="dormant-modal-foot">
+          <button type="button" class="btn ghost" onclick="document.getElementById('dormantEmpModal').close()">Tutup</button>
+          <button type="button" id="btnDormantDeactivate" class="btn dormant-danger-btn" onclick="window.deactivateSelectedDormant()" disabled>
+            Non-Aktifkan Terpilih (0)
+          </button>
+        </div>
+      </dialog>
 
       <!-- HIDE OLD TABLE (for backup reference if needed, or remove) -->
       <div class="card hidden">
@@ -2824,9 +2921,9 @@
     </div>
   </nav>
 
-  <script src="js/utils.js?v=perf_v20" defer></script>
-  <script src="app.js?v=perf_v20" defer></script>
-  <script src="mobile-stats.js?v=perf_v20" defer></script>
+  <script src="js/utils.js?v=perf_v22" defer></script>
+  <script src="app.js?v=perf_v22" defer></script>
+  <script src="mobile-stats.js?v=perf_v22" defer></script>
 </body>
 
 </html>

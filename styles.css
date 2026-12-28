@@ -13648,6 +13648,433 @@ aside.sidebar .sidebar-unit-tag {
   }
 }
 
+/* ============================================================================
+   AREA 28: BULK EMPLOYEE DEACTIVATION (OPSI 1 CHECKBOXES & BULK BAR + OPSI 2 DORMANT MODAL)
+   ========================================================================== */
+#route-employees .emp-btn-dormant {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  color: #92400e;
+  border: 1.5px solid #f59e0b;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#route-employees .emp-btn-dormant:hover {
+  background: #fde68a;
+  color: #78350f;
+}
+
+#route-employees .emp-comp-check-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+#route-employees .emp-comp-check-wrap:hover {
+  background: rgba(0, 174, 239, 0.14);
+}
+
+#route-employees .emp-comp-check,
+#route-employees .emp-row-check,
+.dormant-table input[type="checkbox"] {
+  width: 17px !important;
+  height: 17px !important;
+  accent-color: #003a6b;
+  cursor: pointer;
+}
+
+@media (min-width: 769px) {
+  #route-employees .emp-table col.col-check {
+    width: 42px;
+  }
+}
+
+#route-employees .emp-table th.th-check,
+#route-employees .emp-table td.td-check {
+  text-align: center;
+  padding-left: 10px;
+  padding-right: 6px;
+}
+
+#route-employees tr.emp-row-selected,
+.dormant-table tr.emp-row-selected {
+  background: #e8f5fe !important;
+}
+
+/* Floating Corporate Bulk Action Bar */
+.emp-bulk-bar {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9985;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 11px 16px 11px 14px;
+  min-width: min(560px, 92vw);
+  background: linear-gradient(135deg, #001c3a 0%, #003563 100%);
+  color: #ffffff;
+  border: 1.5px solid rgba(0, 174, 239, 0.45);
+  border-radius: 16px;
+  box-shadow: 0 18px 42px rgba(0, 20, 44, 0.36);
+}
+
+.emp-bulk-bar.hidden {
+  display: none !important;
+}
+
+.emp-bulk-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.emp-bulk-count {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: #ffd100;
+  color: #002347;
+  font-size: 1rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.emp-bulk-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.emp-bulk-text strong {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.emp-bulk-text small {
+  font-size: 0.72rem;
+  color: rgba(186, 230, 253, 0.88);
+}
+
+.emp-bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.emp-bulk-btn {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.emp-bulk-btn:active {
+  transform: scale(0.96);
+}
+
+.emp-bulk-btn.hidden {
+  display: none !important;
+}
+
+.btn-bulk-danger {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #ef4444;
+}
+
+.btn-bulk-danger:hover {
+  filter: brightness(1.08);
+}
+
+.btn-bulk-success {
+  background: #059669;
+  color: #ffffff;
+  border-color: #10b981;
+}
+
+.btn-bulk-success:hover {
+  filter: brightness(1.08);
+}
+
+.btn-bulk-ghost {
+  background: rgba(255, 255, 255, 0.12);
+  color: #e0f2fe;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.btn-bulk-ghost:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Dormant Scan Audit Modal (Opsi 2) */
+dialog.dormant-modal {
+  padding: 0;
+  border: 1px solid #c7dbee;
+  border-radius: 18px;
+  width: min(880px, 94vw);
+  max-width: 94vw;
+  max-height: 88vh;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 24, 52, 0.32);
+}
+
+dialog.dormant-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.dormant-modal::backdrop {
+  background: rgba(0, 24, 52, 0.54);
+}
+
+.dormant-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  background: linear-gradient(125deg, #001c3a 0%, #003a6b 65%, #0066a1 100%);
+  color: #ffffff;
+  border-bottom: 3px solid #ffd100;
+  flex-shrink: 0;
+}
+
+.dormant-head-copy h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.dormant-head-copy p {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  color: rgba(224, 242, 254, 0.88);
+}
+
+.dormant-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 1.25rem;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.dormant-controls {
+  display: grid;
+  grid-template-columns: 1.1fr 1.1fr 1.2fr auto;
+  gap: 10px;
+  align-items: end;
+  padding: 12px 18px;
+  background: #f4f8fc;
+  border-bottom: 1px solid #dce8f4;
+  flex-shrink: 0;
+}
+
+.dormant-ctrl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dormant-ctrl-field label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #003a6b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dormant-ctrl-field .input {
+  height: 38px;
+  padding: 0 11px !important;
+  line-height: 36px;
+  font-size: 0.82rem;
+  border-radius: 9px;
+}
+
+.dormant-scan-btn {
+  height: 36px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
+.dormant-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 18px;
+  background: #fffbeb;
+  border-bottom: 1px solid #fde68a;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #92400e;
+  flex-shrink: 0;
+}
+
+.dormant-sel-pill {
+  background: #003a6b;
+  color: #ffffff;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.dormant-table-wrap {
+  flex: 1 1 auto;
+  min-height: 180px;
+  overflow-y: auto;
+  background: #ffffff;
+}
+
+.dormant-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.dormant-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #eaf4fc;
+  color: #003a6b;
+  font-size: 0.73rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1.5px solid #cde2f4;
+}
+
+.dormant-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid #eef4f9;
+  font-size: 0.82rem;
+  vertical-align: middle;
+}
+
+.dormant-emp-name {
+  font-weight: 700;
+  color: #00284d;
+}
+
+.dormant-emp-job {
+  font-size: 0.72rem;
+  color: #64748b;
+}
+
+.dormant-age-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.dormant-age-badge.warn {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.dormant-age-badge.danger {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.dormant-date-sub {
+  font-size: 0.7rem;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.dormant-empty {
+  text-align: center;
+  padding: 32px 16px !important;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.dormant-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 18px;
+  background: #f8fbfe;
+  border-top: 1px solid #dce8f4;
+  flex-shrink: 0;
+}
+
+.dormant-danger-btn {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border: 1px solid #b91c1c !important;
+  font-weight: 800;
+}
+
+.dormant-danger-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+  .emp-bulk-bar {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    left: 10px;
+    right: 10px;
+    transform: none;
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .emp-bulk-actions {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+
+  .dormant-controls {
+    grid-template-columns: 1fr;
+  }
+
+  #route-employees .emp-table td.td-check {
+    justify-content: flex-start;
+    padding-top: 0;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed #e2e8f0;
+  }
+}
+
+
 
 
 

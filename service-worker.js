@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aman-s-v12-panel-accents';
+const CACHE_NAME = 'aman-s-v13-bulk-dormant';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',

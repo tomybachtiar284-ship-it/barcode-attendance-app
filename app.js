@@ -1074,6 +1074,12 @@ window.addEventListener('DOMContentLoaded', () => {
   // =========================================================================
   let _dash24hFetched = false;
 
+  function isEmpInactive(emp) {
+    const s = String(emp?.status || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    return s === 'nonaktif' || s === 'inactive';
+  }
+  window.isEmpInactive = isEmpInactive;
+
   function computeDashboardLiveStats() {
     const nowDate = new Date();
     const nowMs = nowDate.getTime();
@@ -1082,7 +1088,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const sod = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), 0, 0, 0, 0).getTime();
 
     const allEmps = Array.isArray(employees) ? employees : [];
-    const activeEmps = allEmps.filter(e => String(e.status || '').trim().toLowerCase() !== 'non-aktif');
+    const activeEmps = allEmps.filter(e => !isEmpInactive(e));
     const empByNid = new Map();
     allEmps.forEach(e => {
       if (e && e.nid) empByNid.set(String(e.nid).trim(), e);
@@ -3331,7 +3337,7 @@ function fs(btnSel, targetSel) {
 
   // Helper: Corporate group badge styling
   function getEmpGroupBadgeHtml(emp) {
-    if (emp.status === 'Non-Aktif') {
+    if (isEmpInactive(emp)) {
       return `<span class="emp-badge emp-badge-inactive">Non-Aktif</span>`;
     }
     const rawShift = String(emp.shift || '-').trim();
@@ -3344,6 +3350,375 @@ function fs(btnSel, targetSel) {
     const label = upper === 'DAYTIME' ? 'Daytime' : (rawShift === '-' ? '-' : `Grup ${rawShift}`);
     return `<span class="emp-badge ${cls}">${esc(label)}</span>`;
   }
+
+  // === BULK EMPLOYEE SELECTION STATE (OPSI 1) ===
+  const selectedEmpNids = new Set();
+
+  function updateEmpBulkBar() {
+    const bar = document.getElementById('empBulkActionBar');
+    if (!bar) return;
+
+    // Bersihkan NID yang mungkin sudah dihapus
+    const empByNid = new Map(employees.map(e => [String(e.nid), e]));
+    for (const nid of [...selectedEmpNids]) {
+      if (!empByNid.has(nid)) selectedEmpNids.delete(nid);
+    }
+
+    const totalSel = selectedEmpNids.size;
+    if (totalSel === 0) {
+      bar.classList.add('hidden');
+      return;
+    }
+
+    let activeSel = 0, inactiveSel = 0;
+    selectedEmpNids.forEach(nid => {
+      const emp = empByNid.get(nid);
+      if (emp && isEmpInactive(emp)) inactiveSel++;
+      else activeSel++;
+    });
+
+    const badge = document.getElementById('empBulkCountBadge');
+    const breakdown = document.getElementById('empBulkBreakdown');
+    const btnDeact = document.getElementById('btnBulkDeactivate');
+    const btnAct = document.getElementById('btnBulkActivate');
+
+    if (badge) badge.textContent = String(totalSel);
+    if (breakdown) breakdown.textContent = `${activeSel} Aktif • ${inactiveSel} Non-Aktif`;
+
+    if (btnDeact) {
+      btnDeact.classList.toggle('hidden', activeSel === 0);
+      btnDeact.textContent = `Non-Aktifkan (${activeSel})`;
+    }
+    if (btnAct) {
+      btnAct.classList.toggle('hidden', inactiveSel === 0);
+      btnAct.textContent = `Aktifkan Kembali (${inactiveSel})`;
+    }
+    bar.classList.remove('hidden');
+  }
+
+  function syncCompanyCheckboxesUI() {
+    document.querySelectorAll('#employeeListContainer .emp-company-card').forEach(card => {
+      const compName = card.dataset.compName || '';
+      const compCb = card.querySelector('.emp-comp-check');
+      if (!compCb) return;
+      const allInComp = currentFilteredEmp.filter(e => ((e.company || 'Tanpa Perusahaan').trim() || 'Tanpa Perusahaan') === compName);
+      if (allInComp.length === 0) {
+        compCb.checked = false;
+        compCb.indeterminate = false;
+        return;
+      }
+      const selCount = allInComp.filter(e => selectedEmpNids.has(String(e.nid))).length;
+      compCb.checked = selCount === allInComp.length;
+      compCb.indeterminate = selCount > 0 && selCount < allInComp.length;
+    });
+  }
+
+  window.clearEmpSelection = function () {
+    selectedEmpNids.clear();
+    document.querySelectorAll('#employeeListContainer .emp-row-check, #employeeListContainer .emp-comp-check').forEach(cb => {
+      cb.checked = false;
+      cb.indeterminate = false;
+    });
+    document.querySelectorAll('#employeeListContainer tr.emp-row-selected').forEach(tr => tr.classList.remove('emp-row-selected'));
+    updateEmpBulkBar();
+  };
+
+  window.toggleEmpCompanySelect = function (cbEl, compName) {
+    const checked = !!cbEl.checked;
+    const targets = currentFilteredEmp.filter(e => ((e.company || 'Tanpa Perusahaan').trim() || 'Tanpa Perusahaan') === compName);
+    targets.forEach(e => {
+      const id = String(e.nid);
+      if (checked) selectedEmpNids.add(id);
+      else selectedEmpNids.delete(id);
+    });
+    const card = cbEl.closest('.emp-company-card');
+    if (card) {
+      card.querySelectorAll('.emp-row-check').forEach(rc => {
+        rc.checked = checked;
+        rc.closest('tr')?.classList.toggle('emp-row-selected', checked);
+      });
+    }
+    cbEl.indeterminate = false;
+    updateEmpBulkBar();
+  };
+
+  // === BATCH UPDATE STATUS KE SUPABASE (HEMAT BANDWIDTH — HANYA KOLOM STATUS & UPDATED_AT) ===
+  async function bulkUpdateEmployeeStatus(nidList, targetStatus) {
+    const uniqueNids = [...new Set((nidList || []).map(x => String(x).trim()).filter(Boolean))];
+    if (uniqueNids.length === 0) return false;
+
+    const affected = employees.filter(e => uniqueNids.includes(String(e.nid)) && (targetStatus === 'Non-Aktif' ? !isEmpInactive(e) : isEmpInactive(e)));
+    if (affected.length === 0) {
+      toast(`Semua karyawan terpilih sudah berstatus ${targetStatus}.`);
+      return false;
+    }
+
+    const sampleNames = affected.slice(0, 5).map(e => `${e.name} (${e.nid})`).join('\n• ');
+    const moreText = affected.length > 5 ? `\n...dan ${affected.length - 5} karyawan lainnya.` : '';
+    const actionLabel = targetStatus === 'Non-Aktif' ? 'MENONAKTIFKAN' : 'MENGAKTIFKAN KEMBALI';
+    const confirmMsg = `Anda yakin ingin ${actionLabel} ${affected.length} karyawan?\n\n• ${sampleNames}${moreText}\n\n${targetStatus === 'Non-Aktif' ? 'Karyawan Non-Aktif tidak akan dihitung di Total Karyawan & tidak bisa scan gerbang, namun riwayat absensi lama tetap tersimpan.' : 'Karyawan akan kembali masuk hitungan aktif & dapat scan gerbang.'}`;
+
+    if (!confirm(confirmMsg)) return false;
+
+    const affectedNids = affected.map(e => e.nid);
+    const updatedAt = new Date().toISOString();
+
+    // 1. Push batch ke Supabase dulu (chunk 150 NID per request agar cepat & aman)
+    if (sb) {
+      toast(`⏳ Menyimpan perubahan status ${affectedNids.length} karyawan ke Cloud...`);
+      const CHUNK = 150;
+      for (let i = 0; i < affectedNids.length; i += CHUNK) {
+        const slice = affectedNids.slice(i, i + CHUNK);
+        const { error } = await sb.from('employees')
+          .update({ status: targetStatus, updated_at: updatedAt })
+          .in('nid', slice);
+        if (error) {
+          console.error('bulkUpdateEmployeeStatus Supabase error:', error);
+          alert(`Gagal menyimpan perubahan massal ke Cloud:\n${error.message}`);
+          return false;
+        }
+      }
+    }
+
+    // 2. Setelah server sukses, perbarui lokal & seluruh tampilan secara konsisten
+    const nidSet = new Set(affectedNids.map(String));
+    employees.forEach(e => {
+      if (nidSet.has(String(e.nid))) e.status = targetStatus;
+    });
+    save(LS_EMP, employees);
+    syncGlobals();
+    selectedEmpNids.clear();
+    updateEmpBulkBar();
+    renderEmployees(true);
+    renderDashboard();
+    window.dispatchEvent(new Event('data:synced'));
+
+    toast(`✅ ${affectedNids.length} karyawan berhasil diubah menjadi ${targetStatus}.`);
+    return true;
+  }
+
+  window.runBulkStatusUpdate = async function (targetStatus) {
+    const nids = [...selectedEmpNids];
+    await bulkUpdateEmployeeStatus(nids, targetStatus);
+  };
+
+  // === OPSI 2: DETEKSI KARYAWAN TIDAK PERNAH SCAN > X HARI ===
+  let _dormantLastScanMap = null; // Map<nid, latestTs>
+  let _dormantLastFetchedAt = 0;
+  let _dormantCandidates = [];
+  const _dormantSelected = new Set();
+
+  async function fetchLastScanMapForDormant(forceCloud = false) {
+    const map = new Map();
+    const addRec = (nid, ts) => {
+      const k = String(nid || '').trim();
+      const t = Number(ts);
+      if (!k || isNaN(t)) return;
+      const prev = map.get(k);
+      if (!prev || t > prev) map.set(k, t);
+    };
+
+    // 1. Masukkan data lokal terlebih dahulu
+    (attendance || []).forEach(a => {
+      if (a && !a.isGhost) addRec(a.nid, a.ts);
+    });
+
+    // 2. Tarik ringkasan (nid, ts) dari Supabase 120 hari terakhir (ringan — hanya 2 kolom!)
+    const cacheFresh = _dormantLastScanMap && (Date.now() - _dormantLastFetchedAt < 5 * 60 * 1000);
+    if (!forceCloud && cacheFresh) {
+      _dormantLastScanMap.forEach((t, k) => addRec(k, t));
+      return map;
+    }
+
+    if (sb) {
+      const since120 = Date.now() - (120 * 24 * 3600 * 1000);
+      const PAGE = 1000;
+      let from = 0;
+      while (true) {
+        const { data, error } = await sb.from('attendance')
+          .select('nid, ts')
+          .gte('ts', since120)
+          .order('ts', { ascending: false })
+          .range(from, from + PAGE - 1);
+        if (error) {
+          console.warn('Dormant attendance query warning:', error);
+          break;
+        }
+        if (!data || data.length === 0) break;
+        data.forEach(r => addRec(r.nid, r.ts));
+        if (data.length < PAGE || from >= 30000) break;
+        from += PAGE;
+      }
+      _dormantLastScanMap = new Map(map);
+      _dormantLastFetchedAt = Date.now();
+    }
+    return map;
+  }
+
+  function renderDormantTable() {
+    const tbody = document.getElementById('dormantTableBody');
+    const compFilter = document.getElementById('dormantCompanyFilter')?.value || '';
+    const q = (document.getElementById('dormantSearchInput')?.value || '').trim().toLowerCase();
+    const statusEl = document.getElementById('dormantStatusText');
+    const selPill = document.getElementById('dormantSelectedPill');
+    const btnDeact = document.getElementById('btnDormantDeactivate');
+    const checkAll = document.getElementById('dormantCheckAll');
+    if (!tbody) return;
+
+    const visible = _dormantCandidates.filter(c => {
+      if (compFilter && c.company !== compFilter) return false;
+      if (q && !(c.name + ' ' + c.nid + ' ' + c.company + ' ' + c.title).toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const daysVal = document.getElementById('dormantDaysSelect')?.value || '30';
+    const labelMode = daysVal === 'never' ? 'belum ada log scan (120 hari terakhir)' : `tidak scan > ${daysVal} hari`;
+    if (statusEl) {
+      statusEl.textContent = `Ditemukan ${visible.length} karyawan aktif ${labelMode}`;
+    }
+
+    if (visible.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="dormant-empty">🎉 Tidak ada karyawan aktif yang memenuhi kriteria ini. Semua karyawan aktif rutin melakukan scan!</td></tr>`;
+    } else {
+      tbody.innerHTML = visible.map(c => {
+        const checked = _dormantSelected.has(c.nid) ? 'checked' : '';
+        const lastBadge = c.lastTs
+          ? `<span class="dormant-age-badge warn">${c.daysAgo} hari lalu</span><div class="dormant-date-sub">${new Date(c.lastTs).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}</div>`
+          : `<span class="dormant-age-badge danger">Tidak Ada Log</span><div class="dormant-date-sub">&gt; 120 hari / belum pernah</div>`;
+        return `
+          <tr class="${checked ? 'emp-row-selected' : ''}">
+            <td style="text-align:center;"><input type="checkbox" class="dormant-row-cb" data-nid="${esc(c.nid)}" ${checked}></td>
+            <td><span class="emp-nid-text">${esc(c.nid)}</span></td>
+            <td>
+              <div class="dormant-emp-name">${esc(c.name)}</div>
+              <div class="dormant-emp-job">${esc(c.title || '—')} • ${esc(c.shift || '-')}</div>
+            </td>
+            <td>${esc(c.company)}</td>
+            <td>${lastBadge}</td>
+          </tr>`;
+      }).join('');
+    }
+
+    const visSelCount = visible.filter(c => _dormantSelected.has(c.nid)).length;
+    if (checkAll) {
+      checkAll.checked = visible.length > 0 && visSelCount === visible.length;
+      checkAll.indeterminate = visSelCount > 0 && visSelCount < visible.length;
+    }
+    if (selPill) selPill.textContent = `${_dormantSelected.size} dipilih`;
+    if (btnDeact) {
+      btnDeact.disabled = _dormantSelected.size === 0;
+      btnDeact.textContent = `Non-Aktifkan Terpilih (${_dormantSelected.size})`;
+    }
+  }
+
+  window.runDormantScan = async function (forceCloud = false) {
+    const tbody = document.getElementById('dormantTableBody');
+    const statusEl = document.getElementById('dormantStatusText');
+    const btnScan = document.getElementById('btnRunDormantCheck');
+    const daysVal = document.getElementById('dormantDaysSelect')?.value || '30';
+
+    if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="dormant-empty">⏳ Memeriksa riwayat absensi dari database...</td></tr>`;
+    if (statusEl) statusEl.textContent = 'Menghitung tanggal scan terakhir karyawan aktif...';
+    if (btnScan) btnScan.disabled = true;
+
+    try {
+      const lastMap = await fetchLastScanMapForDormant(forceCloud);
+      const nowMs = Date.now();
+      const daysNum = daysVal === 'never' ? null : Number(daysVal);
+      const cutoffMs = daysNum ? (nowMs - daysNum * 24 * 3600 * 1000) : null;
+
+      const activeList = employees.filter(e => e && e.nid && !isEmpInactive(e));
+      _dormantCandidates = [];
+
+      activeList.forEach(e => {
+        const nid = String(e.nid).trim();
+        const lastTs = lastMap.get(nid) || null;
+        const isDormant = daysVal === 'never'
+          ? !lastTs
+          : (!lastTs || lastTs < cutoffMs);
+        if (isDormant) {
+          const daysAgo = lastTs ? Math.floor((nowMs - lastTs) / (24 * 3600 * 1000)) : 9999;
+          _dormantCandidates.push({
+            nid,
+            name: e.name || nid,
+            title: e.title || '',
+            company: (e.company || 'Tanpa Perusahaan').trim() || 'Tanpa Perusahaan',
+            shift: e.shift || '-',
+            lastTs,
+            daysAgo
+          });
+        }
+      });
+
+      // Urutkan dari yang paling lama tidak scan (belum pernah scan di paling atas)
+      _dormantCandidates.sort((a, b) => b.daysAgo - a.daysAgo || a.company.localeCompare(b.company) || a.name.localeCompare(b.name));
+
+      // Populate company filter dropdown
+      const compSel = document.getElementById('dormantCompanyFilter');
+      if (compSel) {
+        const prevVal = compSel.value;
+        const comps = [...new Set(_dormantCandidates.map(c => c.company))].sort();
+        compSel.innerHTML = '<option value="">Semua Perusahaan (' + comps.length + ')</option>' +
+          comps.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+        if (comps.includes(prevVal)) compSel.value = prevVal;
+      }
+
+      // Reset selection to empty so admin consciously selects (or clicks Pilih Semua)
+      _dormantSelected.clear();
+      renderDormantTable();
+    } finally {
+      if (btnScan) btnScan.disabled = false;
+    }
+  };
+
+  window.openDormantModal = function () {
+    const dlg = document.getElementById('dormantEmpModal');
+    if (!dlg) return;
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', 'open');
+    window.runDormantScan(false);
+  };
+
+  window.deactivateSelectedDormant = async function () {
+    const nids = [..._dormantSelected];
+    if (nids.length === 0) return;
+    const ok = await bulkUpdateEmployeeStatus(nids, 'Non-Aktif');
+    if (ok) {
+      _dormantSelected.clear();
+      await window.runDormantScan(false);
+    }
+  };
+
+  // Bind Dormant Modal Events once
+  document.getElementById('dormantDaysSelect')?.addEventListener('change', () => window.runDormantScan(false));
+  document.getElementById('dormantCompanyFilter')?.addEventListener('change', () => renderDormantTable());
+  document.getElementById('dormantSearchInput')?.addEventListener('input', debounce(() => renderDormantTable(), 180));
+  document.getElementById('dormantCheckAll')?.addEventListener('change', (e) => {
+    const checked = !!e.target.checked;
+    document.querySelectorAll('#dormantTableBody .dormant-row-cb').forEach(cb => {
+      cb.checked = checked;
+      const nid = cb.dataset.nid;
+      if (checked) _dormantSelected.add(nid);
+      else _dormantSelected.delete(nid);
+      cb.closest('tr')?.classList.toggle('emp-row-selected', checked);
+    });
+    const selPill = document.getElementById('dormantSelectedPill');
+    const btnDeact = document.getElementById('btnDormantDeactivate');
+    if (selPill) selPill.textContent = `${_dormantSelected.size} dipilih`;
+    if (btnDeact) {
+      btnDeact.disabled = _dormantSelected.size === 0;
+      btnDeact.textContent = `Non-Aktifkan Terpilih (${_dormantSelected.size})`;
+    }
+  });
+  document.getElementById('dormantTableBody')?.addEventListener('change', (e) => {
+    const cb = e.target.closest('.dormant-row-cb');
+    if (!cb) return;
+    const nid = cb.dataset.nid;
+    if (cb.checked) _dormantSelected.add(nid);
+    else _dormantSelected.delete(nid);
+    cb.closest('tr')?.classList.toggle('emp-row-selected', cb.checked);
+    renderDormantTable();
+  });
 
   function renderEmployees(reset = true) {
     const container = document.getElementById('employeeListContainer');
@@ -3362,7 +3737,7 @@ function fs(btnSel, targetSel) {
         // 2. Group Filter
         const matchGroup = gr ? (e.shift === gr) : true;
         // 3. Status Filter
-        const matchStatus = showInactive ? true : e.status !== 'Non-Aktif';
+        const matchStatus = showInactive ? true : !isEmpInactive(e);
 
         return matchText && matchGroup && matchStatus;
       });
@@ -3370,7 +3745,7 @@ function fs(btnSel, targetSel) {
     }
 
     // Update KPI Header Summary
-    const totalActiveCount = employees.filter(e => e.status !== 'Non-Aktif').length;
+    const totalActiveCount = employees.filter(e => !isEmpInactive(e)).length;
     const totalCompaniesCount = new Set(currentFilteredEmp.map(e => (e.company || 'Tanpa Perusahaan').trim())).size;
     const elTot = document.getElementById('empStatTotal');
     const elComp = document.getElementById('empStatCompanies');
@@ -3386,6 +3761,7 @@ function fs(btnSel, targetSel) {
           <div class="emp-empty-title">Tidak ada data karyawan ditemukan</div>
           <div class="emp-empty-sub">Coba ubah kata kunci pencarian atau filter grup di atas.</div>
         </div>`;
+      updateEmpBulkBar();
       return;
     }
 
@@ -3401,11 +3777,15 @@ function fs(btnSel, targetSel) {
       groups[company].push(e);
     });
 
-    // Total count per company across all filtered records (for accurate badge)
+    // Total count per company across all filtered records (for accurate badge & Select-All)
     const totalByComp = {};
+    const selectedByComp = {};
     currentFilteredEmp.forEach(e => {
       const company = (e.company || 'Tanpa Perusahaan').trim() || 'Tanpa Perusahaan';
       totalByComp[company] = (totalByComp[company] || 0) + 1;
+      if (selectedEmpNids.has(String(e.nid))) {
+        selectedByComp[company] = (selectedByComp[company] || 0) + 1;
+      }
     });
 
     let fullHtml = '';
@@ -3426,12 +3806,18 @@ function fs(btnSel, targetSel) {
       const key = 'EMP_' + comp.replace(/[^a-zA-Z0-9]+/g, '_');
       const isHidden = getCState(key);
       const totalInComp = totalByComp[comp] || list.length;
+      const selInComp = selectedByComp[comp] || 0;
+      const allCompChecked = totalInComp > 0 && selInComp === totalInComp;
       const countText = list.length < totalInComp ? `${list.length} dari ${totalInComp} Karyawan` : `${list.length} Karyawan`;
+      const safeCompJs = comp.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
       let tableHtml = `
-      <div class="card emp-company-card ${isHidden ? 'is-collapsed' : ''}" data-comp-key="${key}">
+      <div class="card emp-company-card ${isHidden ? 'is-collapsed' : ''}" data-comp-key="${key}" data-comp-name="${esc(comp)}">
         <div class="emp-company-header" onclick="window.toggleEmpCompanyCard(this, '${key}')">
           <div class="emp-company-left">
+            <label class="emp-comp-check-wrap" onclick="event.stopPropagation()" title="Pilih semua karyawan di ${esc(comp)}">
+              <input type="checkbox" class="emp-comp-check" ${allCompChecked ? 'checked' : ''} onchange="window.toggleEmpCompanySelect(this, '${safeCompJs}')">
+            </label>
             <div class="emp-company-icon">${icoBldg}</div>
             <div class="emp-company-meta">
               <div class="emp-company-name">${esc(comp)}</div>
@@ -3445,6 +3831,7 @@ function fs(btnSel, targetSel) {
         <div class="company-body table-wrap ${isHidden ? 'hidden' : ''}">
           <table class="emp-table">
             <colgroup>
+              <col class="col-check">
               <col class="col-photo">
               <col class="col-nid">
               <col class="col-name">
@@ -3454,6 +3841,7 @@ function fs(btnSel, targetSel) {
             </colgroup>
             <thead>
               <tr>
+                <th class="th-check" title="Pilih">✓</th>
                 <th data-i18n="col_photo">Foto</th>
                 <th data-i18n="table_nid">NID</th>
                 <th data-i18n="table_name">Nama</th>
@@ -3466,8 +3854,9 @@ function fs(btnSel, targetSel) {
       `;
 
       list.forEach(e => {
-        const isInactive = e.status === 'Non-Aktif';
-        const rowClass = isInactive ? 'emp-row-inactive' : '';
+        const isInactive = isEmpInactive(e);
+        const isSelected = selectedEmpNids.has(String(e.nid));
+        const rowClass = [isInactive ? 'emp-row-inactive' : '', isSelected ? 'emp-row-selected' : ''].filter(Boolean).join(' ');
         const groupLabel = getEmpGroupBadgeHtml(e);
         const safeNid = esc(e.nid || '-');
         const safeName = esc(e.name || '-');
@@ -3478,6 +3867,9 @@ function fs(btnSel, targetSel) {
 
         tableHtml += `
           <tr class="${rowClass}">
+            <td class="td-check" data-label="Pilih">
+              <input type="checkbox" class="emp-row-check" data-nid="${safeNid}" ${isSelected ? 'checked' : ''} aria-label="Pilih ${safeName}">
+            </td>
             <td data-label="Foto">${avatarHtml}</td>
             <td data-label="NID"><span class="emp-nid-text">${safeNid}</span></td>
             <td data-label="Nama"><span class="emp-name-text" title="${safeName}">${safeName}</span></td>
@@ -3507,6 +3899,8 @@ function fs(btnSel, targetSel) {
     }
 
     container.innerHTML = fullHtml;
+    syncCompanyCheckboxesUI();
+    updateEmpBulkBar();
 
     // Update toggle-all button label
     const toggleAllBtn = document.getElementById('btnToggleAllEmpComp');
@@ -3556,7 +3950,19 @@ function fs(btnSel, targetSel) {
     renderEmployees(true);
   }, 300));
 
-  // === Event Delegation for Employee List Actions ===
+  // === Event Delegation for Employee List Checkboxes & Actions ===
+  $('#employeeListContainer')?.addEventListener('change', e => {
+    const cb = e.target.closest('.emp-row-check');
+    if (!cb) return;
+    const nid = String(cb.dataset.nid || '');
+    if (!nid) return;
+    if (cb.checked) selectedEmpNids.add(nid);
+    else selectedEmpNids.delete(nid);
+    cb.closest('tr')?.classList.toggle('emp-row-selected', cb.checked);
+    syncCompanyCheckboxesUI();
+    updateEmpBulkBar();
+  });
+
   $('#employeeListContainer')?.addEventListener('click', async e => {
     const btn = e.target.closest('.btn'); // Handle button clicks only
     if (!btn) return;
