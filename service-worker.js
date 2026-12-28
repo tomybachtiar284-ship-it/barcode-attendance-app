@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aman-s-v10-corp-sync';
+const CACHE_NAME = 'aman-s-v11-mobile-corp';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',

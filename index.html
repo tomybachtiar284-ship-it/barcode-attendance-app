@@ -19,7 +19,7 @@
     rel="stylesheet">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="styles.css?v=perf_v19" />
+  <link rel="stylesheet" href="styles.css?v=perf_v20" />
 
   <!-- Swiper JS & CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css" />
@@ -406,148 +406,261 @@
     <!-- DASHBOARD -->
     <section class="route active" id="route-dashboard">
 
-      <!-- MOBILE DASHBOARD (Visible ONLY on Mobile) -->
+      <!-- MOBILE DASHBOARD (Visible ONLY on Mobile — PLN NPS Executive Mobile UI) -->
       <div class="mob-dash-container mob-modern-wrapper mobile-only">
 
         <!-- Toast Container for Realtime Notifications -->
         <div id="mobToastContainer"></div>
 
-        <!-- 1. Header (Gradient) -->
-        <div class="mob-modern-header">
+        <!-- 1. Executive PLN NPS Mobile Header -->
+        <header class="mob-modern-header">
           <div class="mob-header-row">
             <div class="mob-brand-mark">
-              <img src="assets/AMAN-S-Logo.jpg" alt="Logo" style="border-radius:4px;">
-              <span>AMAN-S APP</span>
-            </div>
-            <div id="mobShiftBadge" onclick="window._showShiftDetail && window._showShiftDetail()"
-              style="cursor:pointer;background:rgba(255,255,255,0.25);backdrop-filter:blur(4px);border-radius:12px;padding:6px 12px;display:flex;align-items:center;gap:6px;transition:all .2s">
-              <span style="font-size:1.1rem">📋</span>
-              <div style="text-align:right;line-height:1.2">
-                <div id="mobShiftCode" style="font-weight:800;font-size:0.8rem;color:#fff">--</div>
-                <div id="mobShiftGroup" style="font-size:0.65rem;color:rgba(255,255,255,0.85)">Loading...</div>
+              <img src="assets/AMAN-S-Logo.jpg" alt="AMAN-S Logo">
+              <div class="mob-brand-copy">
+                <span class="mob-brand-title">AMAN-S <b class="mob-pln-tag">PLN NPS</b></span>
+                <span class="mob-brand-unit">PLTU Ampana</span>
               </div>
             </div>
+
+            <button type="button" id="mobShiftBadge" class="mob-shift-pill" onclick="window._showShiftDetail && window._showShiftDetail()" aria-label="Info Shift Bertugas">
+              <span class="mob-shift-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+                  <line x1="16" y1="2" x2="16" y2="6"></line>
+                  <line x1="8" y1="2" x2="8" y2="6"></line>
+                  <line x1="3" y1="10" x2="21" y2="10"></line>
+                </svg>
+              </span>
+              <span class="mob-shift-text">
+                <strong id="mobShiftCode">--</strong>
+                <small id="mobShiftGroup">Memuat...</small>
+              </span>
+            </button>
           </div>
 
-          <div class="mob-greet">
-            <p id="mobGreetingText" style="opacity:0.8; font-size:0.85rem; margin-bottom:4px;">Selamat Siang,</p>
-            <h1><span id="mobUserGreetName">Tomy</span> 👋</h1>
-            <script>
-              (function () {
-                function updateGreeting() {
-                  var hr = new Date().getHours();
-                  var text = "Selamat Malam,";
-                  if (hr >= 4 && hr < 11) text = "Selamat Pagi,";
-                  else if (hr >= 11 && hr < 15) text = "Selamat Siang,";
-                  else if (hr >= 15 && hr < 18) text = "Selamat Sore,";
-
-                  var el = document.getElementById("mobGreetingText");
-                  if (el) el.textContent = text;
-                }
-                updateGreeting();
-                setInterval(() => { if (!document.hidden) updateGreeting(); }, 60000); // Check every minute
-              })();
-            </script>
+          <div class="mob-greet-row">
+            <div class="mob-greet-copy">
+              <p id="mobGreetingText">Selamat Siang,</p>
+              <h1><span id="mobUserGreetName">Admin</span></h1>
+            </div>
+            <div class="mob-live-meta">
+              <span class="mob-clock-chip" id="mobLiveClock">--:-- WITA</span>
+              <span class="mob-date-chip" id="mobLiveDate">-</span>
+            </div>
           </div>
-        </div>
 
-        <!-- VERTICAL SCROLL LAYOUT (No Slider) -->
-        <div class="mob-dash-vertical-content" style="display:flex; flex-direction:column; gap:16px; width: 100%; margin-top: 12px; padding-bottom: 20px;">
+          <script>
+            (function () {
+              function updateMobClockAndGreeting() {
+                if (document.hidden) return;
+                var now = new Date();
+                var hr = now.getHours();
+                var text = "Selamat Malam,";
+                if (hr >= 4 && hr < 11) text = "Selamat Pagi,";
+                else if (hr >= 11 && hr < 15) text = "Selamat Siang,";
+                else if (hr >= 15 && hr < 18) text = "Selamat Sore,";
+                var el = document.getElementById("mobGreetingText");
+                if (el) el.textContent = text;
 
-          <!-- 1. Hadir di Lokasi (Hero Card) -->
+                var tzMin = -now.getTimezoneOffset();
+                var tz = tzMin === 420 ? "WIB" : (tzMin === 540 ? "WIT" : "WITA");
+                var clk = document.getElementById("mobLiveClock");
+                if (clk) clk.textContent = now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }).replace(/\./g, ":") + " " + tz;
+                var dt = document.getElementById("mobLiveDate");
+                if (dt) dt.textContent = now.toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short" });
+              }
+              updateMobClockAndGreeting();
+              setInterval(updateMobClockAndGreeting, 15000);
+            })();
+          </script>
+        </header>
+
+        <!-- VERTICAL SMOOTH CONTENT -->
+        <div class="mob-dash-vertical-content">
+
+          <!-- 2. Hero Card: Active On-Site + Mini Metrics -->
           <div class="mob-hero-container">
-            <div class="mob-hero-card" onclick="window._showActiveDetail && window._showActiveDetail()"
-              style="cursor:pointer">
-              <div class="mob-hero-title">
-                <span class="dot live-pulse"></span>
-                Hadir di Lokasi
+            <div class="mob-hero-card" onclick="window._showActiveDetail && window._showActiveDetail()" role="button" tabindex="0">
+              <div class="mob-hero-top">
+                <div class="mob-hero-title">
+                  <span class="dot live-pulse"></span>
+                  <span>Aktif di Lokasi (24 Jam)</span>
+                </div>
+                <span class="mob-hero-arrow">Detail →</span>
               </div>
-              <div class="mob-hero-count" id="heroActiveCount_v2">--</div>
-              <div class="mob-hero-lbl">ACTIVE ON-SITE</div>
+
+              <div class="mob-hero-main">
+                <div class="mob-hero-count" id="heroActiveCount_v2">0</div>
+                <div class="mob-hero-lbl">Personil Active On-Site</div>
+              </div>
+
+              <div class="mob-hero-metrics">
+                <div class="mob-hero-m">
+                  <span class="m-k">Karyawan Aktif</span>
+                  <strong class="m-v" id="mobHeroTotalEmp">0</strong>
+                </div>
+                <div class="mob-hero-m">
+                  <span class="m-k">Izin Keluar</span>
+                  <strong class="m-v m-warn" id="mobHeroOnBreak">0</strong>
+                </div>
+                <div class="mob-hero-m">
+                  <span class="m-k">Sudah Pulang</span>
+                  <strong class="m-v m-cyan" id="mobHeroPulang">0</strong>
+                </div>
+              </div>
             </div>
           </div>
 
-          <!-- 2. Quick Actions Grid -->
+          <!-- 3. Primary Quick Actions (4 Monoline SVG Tiles) -->
           <div class="mob-quick-grid">
-            <!-- 1. Absen -->
-            <button class="mob-quick-item" onclick="window.appRoute('scan')">
-              <div class="mob-quick-icon">📷</div>
-              <span class="mob-quick-label">Absen</span>
+            <button type="button" class="mob-quick-item" onclick="window.appRoute('scan')">
+              <span class="mob-quick-icon qi-cyan">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 7V5a2 2 0 0 1 2-2h2"></path>
+                  <path d="M17 3h2a2 2 0 0 1 2 2v2"></path>
+                  <path d="M21 17v2a2 2 0 0 1-2 2h-2"></path>
+                  <path d="M7 21H5a2 2 0 0 1-2-2v-2"></path>
+                  <line x1="7" y1="12" x2="17" y2="12"></line>
+                </svg>
+              </span>
+              <span class="mob-quick-label">Scan Absen</span>
             </button>
 
-            <!-- 2. Data -->
-            <button class="mob-quick-item" onclick="window.appRoute('employees')">
-              <div class="mob-quick-icon">👥</div>
-              <span class="mob-quick-label">Data</span>
+            <button type="button" class="mob-quick-item" onclick="window.appRoute('employees')">
+              <span class="mob-quick-icon qi-navy">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+              </span>
+              <span class="mob-quick-label">Karyawan</span>
             </button>
 
-            <!-- 3. Logistik -->
-            <button class="mob-quick-item" onclick="window.appRoute('inventory')">
-              <div class="mob-quick-icon">📦</div>
+            <button type="button" class="mob-quick-item" onclick="window.appRoute('inventory')">
+              <span class="mob-quick-icon qi-amber">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                  <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                </svg>
+              </span>
               <span class="mob-quick-label">Logistik</span>
             </button>
 
-            <!-- 4. Laporan -->
-            <button class="mob-quick-item" onclick="window.appRoute('attendance')">
-              <div class="mob-quick-icon">📊</div>
-              <span class="mob-quick-label">Laporan</span>
+            <button type="button" class="mob-quick-item" onclick="window.appRoute('attendance')">
+              <span class="mob-quick-icon qi-teal">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="8" y1="13" x2="16" y2="13"></line>
+                  <line x1="8" y1="17" x2="13" y2="17"></line>
+                </svg>
+              </span>
+              <span class="mob-quick-label">Lap. 24 Jam</span>
             </button>
           </div>
 
-          <!-- 3. Daily Stats (Chart) -->
+          <!-- 3b. Horizontal Quick Module Chips -->
+          <div class="mob-chip-strip" aria-label="Pintasan Modul">
+            <button type="button" class="mob-shortcut-chip" onclick="window.appRoute('general-report')">General Report</button>
+            <button type="button" class="mob-shortcut-chip" onclick="window.appRoute('overtime-report')">Overtime</button>
+            <button type="button" class="mob-shortcut-chip" onclick="window.appRoute('shifts')">Jadwal Shift</button>
+            <button type="button" class="mob-shortcut-chip" onclick="window.appRoute('analysis')">Analisis Izin</button>
+            <button type="button" class="mob-shortcut-chip" onclick="window.appRoute('latest')">Informasi</button>
+            <button type="button" class="mob-shortcut-chip chip-danger" onclick="window.appRoute('emergency'); if(typeof renderMusterList==='function') renderMusterList();">Emergency Muster</button>
+          </div>
+
+          <!-- 4. Daily Attendance Ring Card -->
           <div class="mob-daily-card">
-            <div class="mob-stats-left">
-              <!-- Terlambat -->
-              <div class="mob-stat-row" onclick="window._showLateDetail && window._showLateDetail()"
-                style="cursor:pointer">
-                <div class="mob-stat-icon red">⏰</div>
-                <div class="mob-stat-info">
-                  <h5>Terlambat</h5>
-                  <h3 id="mobStatLate_v2">0</h3>
-                </div>
-              </div>
-              <!-- Hadir -->
-              <div class="mob-stat-row" onclick="window._showOntimeDetail && window._showOntimeDetail()"
-                style="cursor:pointer">
-                <div class="mob-stat-icon green">✅</div>
-                <div class="mob-stat-info">
-                  <h5>Hadir (Ontime)</h5>
-                  <h3 id="mobStatOntime_v2">0</h3>
-                </div>
-              </div>
+            <div class="mob-card-head">
+              <div class="mob-card-title">Ketepatan Kehadiran Hari Ini</div>
+              <span class="mob-card-tag" id="mobDailyRateTag">0% On-Time</span>
             </div>
 
-            <div class="mob-chart-wrap">
-              <canvas id="mobDailyChart_v2" width="120" height="120"></canvas>
-              <div class="mob-chart-center">
-                <span id="mobChartPercent_v2">0%</span>
-                <b id="mobChartTotal_v2">Total</b>
-              </div>
-            </div>
-          </div>
+            <div class="mob-daily-body">
+              <div class="mob-stats-left">
+                <div class="mob-stat-row" onclick="window._showOntimeDetail && window._showOntimeDetail()">
+                  <div class="mob-stat-icon green">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </div>
+                  <div class="mob-stat-info">
+                    <h5>Tepat Waktu</h5>
+                    <h3 id="mobStatOntime_v2">0</h3>
+                  </div>
+                  <span class="mob-row-chev">›</span>
+                </div>
 
-          <!-- 4. Overtime Panel (Hidden by default, shown when overtime exists) -->
-          <div id="mobOvertimePanel" onclick="window._showOvertimeDetail && window._showOvertimeDetail()"
-            style="display:none;margin:0 12px;background:linear-gradient(135deg,#fef3c7,#fde68a);border:1px solid #f59e0b;border-radius:14px;padding:12px 16px;cursor:pointer;transition:all .2s">
-            <div style="display:flex;align-items:center;justify-content:space-between">
-              <div style="display:flex;align-items:center;gap:8px">
-                <span style="font-size:1.4rem">⏱️</span>
-                <div>
-                  <div style="font-weight:700;font-size:0.85rem;color:#92400e">Karyawan Lembur</div>
-                  <div style="font-size:0.72rem;color:#a16207">Shift Daytime melebihi jam kerja</div>
+                <div class="mob-stat-row" onclick="window._showLateDetail && window._showLateDetail()">
+                  <div class="mob-stat-icon red">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="9"></circle>
+                      <polyline points="12 7 12 12 15 14"></polyline>
+                    </svg>
+                  </div>
+                  <div class="mob-stat-info">
+                    <h5>Terlambat</h5>
+                    <h3 id="mobStatLate_v2">0</h3>
+                  </div>
+                  <span class="mob-row-chev">›</span>
                 </div>
               </div>
-              <div id="mobOvertimeCount"
-                style="background:#f59e0b;color:#fff;font-weight:800;font-size:1rem;padding:4px 12px;border-radius:99px;min-width:28px;text-align:center">
-                0</div>
+
+              <div class="mob-chart-wrap" id="mobDailyRing" style="--ontime-pct: 0%;">
+                <canvas id="mobDailyChart_v2" width="112" height="112" style="display:none;"></canvas>
+                <div class="mob-chart-center">
+                  <b id="mobChartPercent_v2">0%</b>
+                  <span><small id="mobChartTotal_v2">0</small> hadir</span>
+                </div>
+              </div>
             </div>
           </div>
 
-          <!-- 5. Live Presence Stats -->
-          <div class="mob-gauge-card" style="margin: 0 12px; padding: 10px;">
-            <div style="font-weight:700; margin-bottom:6px; font-size:0.85rem; color:#1e293b;">Statistik Kehadiran
-              Langsung</div>
+          <!-- 5. Overtime Alert Panel (Shown automatically when overtime > 0) -->
+          <div id="mobOvertimePanel" class="mob-ot-banner" onclick="window._showOvertimeDetail && window._showOvertimeDetail()" style="display:none;">
+            <div class="mob-ot-left">
+              <span class="mob-ot-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <polyline points="12 7 12 12 15.5 14"></polyline>
+                </svg>
+              </span>
+              <div>
+                <div class="mob-ot-title">Karyawan Lembur Aktif</div>
+                <div class="mob-ot-sub">Shift Daytime melebihi jam pulang</div>
+              </div>
+            </div>
+            <div class="mob-ot-count" id="mobOvertimeCount">0</div>
+          </div>
+
+          <!-- 6. Live Company Presence Grid -->
+          <div class="mob-section-card">
+            <div class="mob-card-head">
+              <div>
+                <div class="mob-card-title">Kehadiran Perusahaan</div>
+                <div class="mob-card-sub">Personil aktif di site per mitra</div>
+              </div>
+              <span class="mob-card-pill" id="mobCompCountBadge">0 PT</span>
+            </div>
             <div id="companyPresenceGridMobile" class="company-grid-mobile"></div>
+          </div>
+
+          <!-- 7. Aktivitas Terbaru (Live Feed) -->
+          <div class="mob-section-card">
+            <div class="mob-card-head">
+              <div>
+                <div class="mob-card-title">Aktivitas Scan Terbaru</div>
+                <div class="mob-card-sub">Transaksi gerbang terbaru hari ini</div>
+              </div>
+              <button type="button" class="mob-link-btn" onclick="window.appRoute('attendance')">Semua →</button>
+            </div>
+            <div id="mobRecentActivityList" class="mob-activity-list">
+              <div class="mob-empty-txt">Memuat aktivitas terbaru...</div>
+            </div>
           </div>
 
         </div>
@@ -2653,28 +2766,67 @@
       <button type="button" class="btn primary" onclick="document.getElementById('invDetailModal').close()" style="width: 100%;">Tutup</button>
     </div>
   </dialog>
-  <!-- MOBILE BOTTOM NAV (5 Items) -->
-  <nav class="mobile-bottom-nav">
+  <!-- MOBILE BOTTOM NAV (5 Items — Crisp Monoline SVG PLN NPS Style) -->
+  <nav class="mobile-bottom-nav" aria-label="Navigasi Mobile">
     <div class="mb-item active" data-route="dashboard" onclick="window.appRoute('dashboard')">
-      <div class="icon">🏠</div><span>Beranda</span>
+      <div class="icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+          <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+        </svg>
+      </div>
+      <span>Beranda</span>
     </div>
     <div class="mb-item" data-route="scan" onclick="window.appRoute('scan')">
-      <div class="icon">📸</div><span>Absen</span>
+      <div class="icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 7V5a2 2 0 0 1 2-2h2"></path>
+          <path d="M17 3h2a2 2 0 0 1 2 2v2"></path>
+          <path d="M21 17v2a2 2 0 0 1-2 2h-2"></path>
+          <path d="M7 21H5a2 2 0 0 1-2-2v-2"></path>
+          <line x1="7" y1="12" x2="17" y2="12"></line>
+        </svg>
+      </div>
+      <span>Absen</span>
     </div>
     <div class="mb-item" data-route="employees" onclick="window.appRoute('employees')">
-      <div class="icon">👥</div><span>Karyawan</span>
+      <div class="icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+          <circle cx="9" cy="7" r="4"></circle>
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+          <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+        </svg>
+      </div>
+      <span>Karyawan</span>
     </div>
     <div class="mb-item" data-route="inventory" onclick="window.appRoute('inventory')">
-      <div class="icon">📦</div><span>Logistik</span>
+      <div class="icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+          <line x1="12" y1="22.08" x2="12" y2="12"></line>
+        </svg>
+      </div>
+      <span>Logistik</span>
     </div>
     <div class="mb-item" onclick="window.toggleMobileMenu()">
-      <div class="icon">☰</div><span>Menu</span>
+      <div class="icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="6" x2="20" y2="6"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="18" x2="20" y2="18"></line>
+        </svg>
+      </div>
+      <span>Menu</span>
     </div>
   </nav>
 
-  <script src="js/utils.js?v=perf_v19" defer></script>
-  <script src="app.js?v=perf_v19" defer></script>
-  <script src="mobile-stats.js?v=perf_v19" defer></script>
+  <script src="js/utils.js?v=perf_v20" defer></script>
+  <script src="app.js?v=perf_v20" defer></script>
+  <script src="mobile-stats.js?v=perf_v20" defer></script>
 </body>
 
 </html>

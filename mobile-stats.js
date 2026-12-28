@@ -1,22 +1,32 @@
 /**
- * mobile-stats.js — Standalone Mobile Dashboard Stats Renderer
- * This runs independently of app.js to guarantee stats always display.
- * It polls for data availability and updates the UI elements.
- * Also handles click-to-detail for Active On-Site, Terlambat, and Hadir.
+ * mobile-stats.js — PLN NPS Executive Mobile Dashboard Renderer
+ * Unified 100% accuracy with Desktop computeDashboardLiveStats(), instant sync-driven updates,
+ * smooth native-feel bottom sheets with search, live activity feed, and zero jank.
  */
 (function () {
     'use strict';
 
-    var POLL_INTERVAL = 2000;
-    var MAX_POLLS = 30;
+    var POLL_INTERVAL = 1500;
+    var MAX_POLLS = 20;
     var pollCount = 0;
     var chartInstance = null;
 
-    // Cache last computed data for click handlers
-    var _lastActiveNids = [];   // NIDs of active on-site employees
-    var _lastLateNids = [];     // NIDs of late employees today
-    var _lastOntimeNids = [];   // NIDs of on-time employees today
-    var _lastAttMap = {};       // NID -> latest attendance record
+    var _lastUnified = null;
+    var _lastActiveList = [];
+    var _lastLateList = [];
+    var _lastOntimeList = [];
+    var _lastOvertimeList = [];
+    var _sheetItemsCache = [];
+    var _sheetTagClass = 'blue';
+
+    function escHtml(v) {
+        return String(v == null ? '' : v)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
 
     function getAttendance() {
         if (window.attendance && Array.isArray(window.attendance) && window.attendance.length > 0) {
@@ -26,10 +36,10 @@
             var raw = localStorage.getItem('SA_ATTENDANCE');
             if (raw) {
                 var parsed = JSON.parse(raw);
-                if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+                if (Array.isArray(parsed)) return parsed;
             }
-        } catch (e) { }
-        return null;
+        } catch (e) {}
+        return [];
     }
 
     function getEmployees() {
@@ -40,111 +50,135 @@
             var raw = localStorage.getItem('SA_EMPLOYEES');
             if (raw) {
                 var parsed = JSON.parse(raw);
-                if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+                if (Array.isArray(parsed)) return parsed;
             }
-        } catch (e) { }
-        return null;
-    }
-
-    function findEmp(nid) {
-        var emps = getEmployees();
-        if (!emps) return null;
-        for (var i = 0; i < emps.length; i++) {
-            if (emps[i].nid === nid) return emps[i];
-        }
-        return null;
+        } catch (e) {}
+        return [];
     }
 
     function formatTime(ts) {
-        var d = new Date(ts);
-        return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        var d = new Date(Number(ts));
+        if (isNaN(d.getTime())) return '-';
+        return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':');
+    }
+
+    function initialsOf(name) {
+        var parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+        if (parts.length === 0) return '?';
+        if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+        return (parts[0][0] + parts[1][0]).toUpperCase();
     }
 
     // ============================================
-    //  MODAL SYSTEM
+    //  SMOOTH EXECUTIVE BOTTOM SHEET MODAL
     // ============================================
     var modalEl = null;
 
     function ensureModal() {
         if (modalEl) return modalEl;
 
-        // Inject CSS
         var style = document.createElement('style');
         style.textContent = [
-            '.mob-detail-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:9998;opacity:0;pointer-events:none;transition:opacity .25s}',
+            '.mob-detail-overlay{position:fixed;inset:0;background:rgba(0,24,52,0.52);z-index:10050;opacity:0;pointer-events:none;transition:opacity .22s ease}',
             '.mob-detail-overlay.show{opacity:1;pointer-events:auto}',
-            '.mob-detail-sheet{position:fixed;bottom:0;left:0;right:0;background:#fff;z-index:9999;' +
-            'border-radius:20px 20px 0 0;max-height:80vh;display:flex;flex-direction:column;' +
-            'transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);box-shadow:0 -4px 24px rgba(0,0,0,0.15)}',
+            '.mob-detail-sheet{position:fixed;bottom:0;left:0;right:0;background:#fff;z-index:10051;border-radius:22px 22px 0 0;max-height:82vh;display:flex;flex-direction:column;transform:translateY(100%);transition:transform .28s cubic-bezier(.22,1,.36,1);box-shadow:0 -12px 36px rgba(0,28,58,0.22);overflow:hidden}',
             '.mob-detail-sheet.show{transform:translateY(0)}',
-            '.mob-detail-handle{width:40px;height:4px;background:#cbd5e1;border-radius:4px;margin:10px auto 0}',
-            '.mob-detail-header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 8px;border-bottom:1px solid #f1f5f9}',
-            '.mob-detail-header h3{margin:0;font-size:1rem;font-weight:700;color:#0f172a}',
-            '.mob-detail-header .badge{font-size:0.75rem;background:#e2e8f0;color:#475569;padding:2px 10px;border-radius:99px;font-weight:600}',
-            '.mob-detail-close{background:none;border:none;font-size:1.5rem;color:#94a3b8;cursor:pointer;padding:0 4px;line-height:1}',
-            '.mob-detail-list{overflow-y:auto;flex:1;padding:0}',
-            '.mob-detail-item{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-bottom:1px solid #f8fafc}',
-            '.mob-detail-item:active{background:#f8fafc}',
-            '.mob-detail-name{font-weight:600;color:#1e293b;font-size:0.9rem}',
-            '.mob-detail-sub{font-size:0.72rem;color:#64748b;margin-top:2px}',
-            '.mob-detail-time{text-align:right}',
-            '.mob-detail-time .t{font-weight:700;color:#0f172a;font-size:0.85rem}',
-            '.mob-detail-time .tag{font-size:0.65rem;padding:2px 6px;border-radius:4px;display:inline-block;margin-top:2px;font-weight:600}',
-            '.mob-detail-time .tag.green{background:#dcfce7;color:#16a34a}',
-            '.mob-detail-time .tag.red{background:#fee2e2;color:#dc2626}',
-            '.mob-detail-time .tag.blue{background:#dbeafe;color:#2563eb}',
-            '.mob-detail-empty{text-align:center;padding:40px 20px;color:#94a3b8;font-size:0.9rem}'
+            '.mob-detail-stripe{height:3px;background:linear-gradient(90deg,#003a6b,#00aeef,#ffd100);flex-shrink:0}',
+            '.mob-detail-handle{width:38px;height:4px;background:#cbd5e1;border-radius:99px;margin:9px auto 4px;flex-shrink:0}',
+            '.mob-detail-header{display:flex;align-items:center;justify-content:space-between;padding:8px 18px 12px;border-bottom:1px solid #e6eff7;gap:10px}',
+            '.mob-detail-header h3{margin:0;font-size:0.98rem;font-weight:800;color:#00284d}',
+            '.mob-detail-header .badge{display:inline-block;margin-top:3px;font-size:0.7rem;background:#e0f2fe;color:#005288;padding:2px 9px;border-radius:99px;font-weight:700}',
+            '.mob-detail-close{width:32px;height:32px;border-radius:10px;background:#f1f5f9;border:none;font-size:1.25rem;color:#475569;cursor:pointer;display:grid;place-items:center;flex-shrink:0}',
+            '.mob-detail-search-wrap{padding:10px 16px 8px;border-bottom:1px solid #eef4f9;background:#f8fbfe}',
+            '.mob-detail-search{width:100%;height:36px;padding:0 12px;border-radius:10px;border:1.5px solid #d4e3f0;background:#fff;font-size:0.84rem;color:#0f253c;outline:none}',
+            '.mob-detail-search:focus{border-color:#00aeef}',
+            '.mob-detail-list{overflow-y:auto;flex:1;padding:6px 0 calc(16px + env(safe-area-inset-bottom,0px))}',
+            '.mob-detail-item{display:flex;align-items:center;gap:11px;padding:10px 16px;border-bottom:1px solid #f1f6fb}',
+            '.mob-detail-avatar{width:36px;height:36px;border-radius:11px;background:#e0f2fe;color:#003a6b;font-weight:800;font-size:0.76rem;display:grid;place-items:center;flex-shrink:0}',
+            '.mob-detail-info{flex:1;min-width:0}',
+            '.mob-detail-name{font-weight:700;color:#0f253c;font-size:0.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+            '.mob-detail-sub{font-size:0.72rem;color:#64748b;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+            '.mob-detail-time{text-align:right;flex-shrink:0}',
+            '.mob-detail-time .t{font-weight:800;color:#003a6b;font-size:0.8rem;font-variant-numeric:tabular-nums}',
+            '.mob-detail-time .tag{font-size:0.65rem;padding:2px 7px;border-radius:6px;display:inline-block;margin-top:3px;font-weight:700}',
+            '.mob-detail-time .tag.green{background:#dcfce7;color:#15803d}',
+            '.mob-detail-time .tag.red{background:#fee2e2;color:#b91c1c}',
+            '.mob-detail-time .tag.blue{background:#e0f2fe;color:#0369a1}',
+            '.mob-detail-time .tag.amber{background:#fef3c7;color:#b45309}',
+            '.mob-detail-empty{text-align:center;padding:36px 20px;color:#94a3b8;font-size:0.86rem}'
         ].join('\n');
         document.head.appendChild(style);
 
-        // Create overlay
         var overlay = document.createElement('div');
         overlay.className = 'mob-detail-overlay';
         overlay.addEventListener('click', closeMobileDetail);
         document.body.appendChild(overlay);
 
-        // Create sheet
         var sheet = document.createElement('div');
         sheet.className = 'mob-detail-sheet';
-        sheet.innerHTML = '<div class="mob-detail-handle"></div>' +
+        sheet.innerHTML =
+            '<div class="mob-detail-stripe"></div>' +
+            '<div class="mob-detail-handle"></div>' +
             '<div class="mob-detail-header">' +
             '<div><h3 id="mobDetailTitle">Detail</h3><span class="badge" id="mobDetailBadge">0</span></div>' +
-            '<button class="mob-detail-close" onclick="window._closeMobileDetail()">&times;</button>' +
+            '<button type="button" class="mob-detail-close" onclick="window._closeMobileDetail()" aria-label="Tutup">&times;</button>' +
+            '</div>' +
+            '<div class="mob-detail-search-wrap" id="mobDetailSearchWrap" style="display:none">' +
+            '<input type="search" id="mobDetailSearch" class="mob-detail-search" placeholder="Cari nama, jabatan, atau perusahaan...">' +
             '</div>' +
             '<div class="mob-detail-list" id="mobDetailList"></div>';
         document.body.appendChild(sheet);
 
-        modalEl = { overlay: overlay, sheet: sheet };
+        var searchInput = sheet.querySelector('#mobDetailSearch');
+        searchInput.addEventListener('input', function () {
+            renderSheetItems(searchInput.value);
+        });
+
+        modalEl = { overlay: overlay, sheet: sheet, searchWrap: sheet.querySelector('#mobDetailSearchWrap'), searchInput: searchInput };
         return modalEl;
+    }
+
+    function renderSheetItems(query) {
+        var list = document.getElementById('mobDetailList');
+        if (!list) return;
+        var q = String(query || '').trim().toLowerCase();
+        var filtered = q
+            ? _sheetItemsCache.filter(function (it) {
+                return (it.name + ' ' + it.job + ' ' + it.company).toLowerCase().indexOf(q) >= 0;
+            })
+            : _sheetItemsCache;
+
+        if (filtered.length === 0) {
+            list.innerHTML = '<div class="mob-detail-empty">' + (q ? 'Tidak ada hasil pencarian' : 'Tidak ada data saat ini') + '</div>';
+            return;
+        }
+
+        list.innerHTML = filtered.map(function (item) {
+            return '<div class="mob-detail-item">' +
+                '<div class="mob-detail-avatar">' + escHtml(initialsOf(item.name)) + '</div>' +
+                '<div class="mob-detail-info">' +
+                '<div class="mob-detail-name">' + escHtml(item.name) + '</div>' +
+                '<div class="mob-detail-sub">' + escHtml(item.job) + ' • ' + escHtml(item.company) + '</div>' +
+                '</div>' +
+                '<div class="mob-detail-time">' +
+                '<div class="t">' + escHtml(item.time) + '</div>' +
+                '<div class="tag ' + escHtml(item.tagClass || _sheetTagClass) + '">' + escHtml(item.tag) + '</div>' +
+                '</div>' +
+                '</div>';
+        }).join('');
     }
 
     function openMobileDetail(title, items, tagClass) {
         var m = ensureModal();
+        _sheetItemsCache = items || [];
+        _sheetTagClass = tagClass || 'blue';
         document.getElementById('mobDetailTitle').textContent = title;
-        document.getElementById('mobDetailBadge').textContent = items.length + ' orang';
+        document.getElementById('mobDetailBadge').textContent = _sheetItemsCache.length + ' data';
 
-        var list = document.getElementById('mobDetailList');
+        m.searchInput.value = '';
+        m.searchWrap.style.display = _sheetItemsCache.length > 6 ? 'block' : 'none';
+        renderSheetItems('');
 
-        if (items.length === 0) {
-            list.innerHTML = '<div class="mob-detail-empty">Tidak ada data saat ini</div>';
-        } else {
-            var html = '';
-            items.forEach(function (item) {
-                html += '<div class="mob-detail-item">' +
-                    '<div>' +
-                    '<div class="mob-detail-name">' + item.name + '</div>' +
-                    '<div class="mob-detail-sub">' + item.job + ' • ' + item.company + '</div>' +
-                    '</div>' +
-                    '<div class="mob-detail-time">' +
-                    '<div class="t">' + item.time + '</div>' +
-                    '<div class="tag ' + (item.tagClass || tagClass) + '">' + item.tag + '</div>' +
-                    '</div>' +
-                    '</div>';
-            });
-            list.innerHTML = html;
-        }
-
-        // Animate in
         requestAnimationFrame(function () {
             m.overlay.classList.add('show');
             m.sheet.classList.add('show');
@@ -158,167 +192,166 @@
     }
     window._closeMobileDetail = closeMobileDetail;
 
-    // Expose click handlers globally for inline onclick
-    window._showActiveDetail = function () { showActiveDetail(); };
-    window._showLateDetail = function () { showLateDetail(); };
-    window._showOntimeDetail = function () { showOntimeDetail(); };
-
     // ============================================
-    //  CLICK HANDLERS
+    //  CLICK HANDLERS (100% UNIFIED DATA)
     // ============================================
-
     function showActiveDetail() {
         var sod = new Date(); sod.setHours(0, 0, 0, 0);
         var sodMs = sod.getTime();
-
-        var items = _lastActiveNids.map(function (nid) {
-            var emp = findEmp(nid);
-            var rec = _lastAttMap[nid];
-            var isYesterday = rec && rec.ts < sodMs;
-            
+        var items = _lastActiveList.map(function (rec) {
+            var isYesterday = Number(rec.ts) < sodMs;
             return {
-                name: emp ? emp.name : (rec ? rec.name : nid),
-                job: emp ? (emp.title || emp.job || '-') : '-',
-                company: emp ? (emp.company || '-') : '-',
-                time: rec ? formatTime(rec.ts) : '-',
-                tag: isYesterday ? '⚠️ Masuk Kemarin' : 'Aktif',
-                tagClass: isYesterday ? 'red' : 'blue'
+                name: rec.name || rec.nid,
+                job: rec.title || '-',
+                company: rec.company || 'Lainnya',
+                time: formatTime(rec.ts),
+                tag: isYesterday ? 'Shift Kemarin' : 'Aktif',
+                tagClass: isYesterday ? 'amber' : 'blue'
             };
-        });
-        items.sort(function (a, b) { return a.name.localeCompare(b.name); });
+        }).sort(function (a, b) { return a.name.localeCompare(b.name); });
         openMobileDetail('Personil Aktif di Lokasi', items, 'blue');
     }
 
     function showLateDetail() {
-        var att = getAttendance();
-        if (!att) return;
-        var sod = new Date(); sod.setHours(0, 0, 0, 0);
-        var sodMs = sod.getTime();
-
-        var items = _lastLateNids.map(function (nid) {
-            var emp = findEmp(nid);
-            // Find earliest 'datang' record today for this person
-            var rec = null;
-            for (var i = 0; i < att.length; i++) {
-                if (att[i].nid === nid && att[i].ts >= sodMs && att[i].status === 'datang') {
-                    if (!rec || att[i].ts < rec.ts) rec = att[i];
-                }
-            }
+        var items = _lastLateList.map(function (rec) {
             return {
-                name: emp ? emp.name : (rec ? rec.name : nid),
-                job: emp ? (emp.title || emp.job || '-') : '-',
-                company: emp ? (emp.company || '-') : '-',
-                time: rec ? formatTime(rec.ts) : '-',
+                name: rec.name || rec.nid,
+                job: rec.title || '-',
+                company: rec.company || 'Lainnya',
+                time: formatTime(rec.ts),
                 tag: 'Terlambat',
                 tagClass: 'red'
             };
-        });
-        items.sort(function (a, b) { return a.name.localeCompare(b.name); });
+        }).sort(function (a, b) { return a.name.localeCompare(b.name); });
         openMobileDetail('Karyawan Terlambat Hari Ini', items, 'red');
     }
 
     function showOntimeDetail() {
-        var att = getAttendance();
-        if (!att) return;
-        var sod = new Date(); sod.setHours(0, 0, 0, 0);
-        var sodMs = sod.getTime();
-
-        var items = _lastOntimeNids.map(function (nid) {
-            var emp = findEmp(nid);
-            var rec = null;
-            for (var i = 0; i < att.length; i++) {
-                if (att[i].nid === nid && att[i].ts >= sodMs && att[i].status === 'datang') {
-                    if (!rec || att[i].ts < rec.ts) rec = att[i];
-                }
-            }
+        var items = _lastOntimeList.map(function (rec) {
             return {
-                name: emp ? emp.name : (rec ? rec.name : nid),
-                job: emp ? (emp.title || emp.job || '-') : '-',
-                company: emp ? (emp.company || '-') : '-',
-                time: rec ? formatTime(rec.ts) : '-',
+                name: rec.name || rec.nid,
+                job: rec.title || '-',
+                company: rec.company || 'Lainnya',
+                time: formatTime(rec.ts),
                 tag: 'Tepat Waktu',
                 tagClass: 'green'
             };
-        });
-        items.sort(function (a, b) { return a.name.localeCompare(b.name); });
-        openMobileDetail('Karyawan Hadir Tepat Waktu', items, 'green');
+        }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+        openMobileDetail('Hadir Tepat Waktu Hari Ini', items, 'green');
     }
 
-    // Expose for inline onclick (company cards)
+    window._showActiveDetail = showActiveDetail;
+    window._showLateDetail = showLateDetail;
+    window._showOntimeDetail = showOntimeDetail;
+
     window.showMobileCompanyDetail = function (compName) {
-        var items = _lastActiveNids.filter(function (nid) {
-            var emp = findEmp(nid);
-            if (!emp) return false;
-            return (emp.company || 'Lainnya') === compName;
-        }).map(function (nid) {
-            var emp = findEmp(nid);
-            var rec = _lastAttMap[nid];
+        var items = _lastActiveList.filter(function (rec) {
+            return (rec.company || 'Lainnya') === compName;
+        }).map(function (rec) {
             return {
-                name: emp ? emp.name : nid,
-                job: emp ? (emp.job || '-') : '-',
-                company: emp ? (emp.company || '-') : '-',
-                time: rec ? formatTime(rec.ts) : '-',
-                tag: 'Aktif',
+                name: rec.name || rec.nid,
+                job: rec.title || '-',
+                company: rec.company || 'Lainnya',
+                time: formatTime(rec.ts),
+                tag: 'On-Site',
                 tagClass: 'blue'
             };
-        });
-        items.sort(function (a, b) { return a.name.localeCompare(b.name); });
+        }).sort(function (a, b) { return a.name.localeCompare(b.name); });
         openMobileDetail('Aktif: ' + compName, items, 'blue');
     };
 
     // ============================================
-    //  BIND CLICK EVENTS (Event Delegation — survives DOM re-renders)
+    //  MAIN STATS & MOBILE DASHBOARD RENDERER
     // ============================================
-    function bindClickHandlers() {
-        // Inject clickable styles
-        var clickStyle = document.createElement('style');
-        clickStyle.textContent = [
-            '.mob-hero-card{cursor:pointer;-webkit-tap-highlight-color:rgba(0,0,0,0.05)}',
-            '.mob-stat-row{cursor:pointer;-webkit-tap-highlight-color:rgba(0,0,0,0.05);border-radius:8px;transition:background .15s}',
-            '.mob-stat-row:active{background:rgba(0,0,0,0.04)}',
-            '.mob-hero-card:active{opacity:0.9}'
-        ].join('\n');
-        document.head.appendChild(clickStyle);
+    function computeFallbackStats(att, emps) {
+        var now = Date.now();
+        var rollingStart = now - (24 * 60 * 60 * 1000);
+        var sod = new Date(); sod.setHours(0, 0, 0, 0);
+        var sodMs = sod.getTime();
 
-        // Single delegated listener on document body
-        document.body.addEventListener('click', function (e) {
-            // Check: Hero Card (Active On-Site)
-            var heroCard = e.target.closest('.mob-hero-card');
-            if (heroCard) {
-                e.stopPropagation();
-                showActiveDetail();
-                return;
-            }
-
-            // Check: Stat Row (Terlambat or Hadir)
-            var statRow = e.target.closest('.mob-stat-row');
-            if (statRow) {
-                e.stopPropagation();
-                // Determine which stat row by checking sibling ID or icon
-                var lateEl = statRow.querySelector('#mobStatLate_v2') || statRow.querySelector('#mobStatLateNew');
-                var ontimeEl = statRow.querySelector('#mobStatOntime_v2') || statRow.querySelector('#mobStatOntimeNew');
-                if (lateEl) {
-                    showLateDetail();
-                } else if (ontimeEl) {
-                    showOntimeDetail();
-                } else {
-                    // Fallback: check icon text
-                    var icon = statRow.querySelector('.mob-stat-icon');
-                    if (icon && icon.textContent.trim() === '⏰') {
-                        showLateDetail();
-                    } else {
-                        showOntimeDetail();
-                    }
-                }
-                return;
-            }
+        var empMap = {};
+        var activeEmps = [];
+        emps.forEach(function (e) {
+            if (!e) return;
+            if (e.nid) empMap[String(e.nid).trim()] = e;
+            if (String(e.status || '').trim().toLowerCase() !== 'non-aktif') activeEmps.push(e);
         });
+
+        var last24 = [];
+        var todayValid = [];
+        att.forEach(function (a) {
+            if (!a || a.isGhost) return;
+            var ts = Number(a.ts);
+            if (isNaN(ts) || ts > now + 300000) return;
+            var norm = Object.assign({}, a, { ts: ts, nid: String(a.nid || '').trim() });
+            if (ts >= rollingStart) last24.push(norm);
+            if (ts >= sodMs) todayValid.push(norm);
+        });
+
+        last24.sort(function (a, b) { return a.ts - b.ts; });
+        var stateByNid = {};
+        last24.forEach(function (r) {
+            if (!r.nid) return;
+            if (['datang', 'late', 'pulang', 'break_out', 'break_in'].indexOf(r.status) === -1) return;
+            stateByNid[r.nid] = r;
+        });
+
+        var activeSiteList = [];
+        var onBreakList = [];
+        var out24h = 0;
+        Object.keys(stateByNid).forEach(function (nid) {
+            var r = stateByNid[nid];
+            var emp = empMap[nid];
+            var enriched = Object.assign({}, r, {
+                name: (emp && emp.name) || r.name || nid,
+                title: (emp && (emp.title || emp.job)) || r.title || '-',
+                company: String((emp && emp.company) || r.company || 'Lainnya').trim() || 'Lainnya'
+            });
+            if (r.status === 'datang' || r.status === 'late' || r.status === 'break_in') activeSiteList.push(enriched);
+            else if (r.status === 'break_out') onBreakList.push(enriched);
+        });
+        last24.forEach(function (r) { if (r.status === 'pulang') out24h++; });
+
+        var earliest = {};
+        todayValid.forEach(function (a) {
+            if (!a.nid || (a.status !== 'datang' && a.status !== 'late')) return;
+            if (!earliest[a.nid] || a.ts < earliest[a.nid].ts) earliest[a.nid] = a;
+        });
+
+        var ontimeList = [];
+        var lateList = [];
+        Object.keys(earliest).forEach(function (nid) {
+            var rec = earliest[nid];
+            var emp = empMap[nid];
+            var isLate = false;
+            if (emp && window.effectiveShiftFor && window.calculateLateStatus) {
+                var eff = window.effectiveShiftFor(emp, new Date(rec.ts));
+                isLate = (eff && eff !== 'OFF') ? !!window.calculateLateStatus(emp, rec.ts, eff) : false;
+            } else {
+                isLate = !!rec.late || rec.status === 'late';
+            }
+            var enriched = Object.assign({}, rec, {
+                name: (emp && emp.name) || rec.name || nid,
+                title: (emp && (emp.title || emp.job)) || rec.title || '-',
+                company: String((emp && emp.company) || rec.company || 'Lainnya').trim() || 'Lainnya',
+                late: isLate
+            });
+            if (isLate) lateList.push(enriched);
+            else ontimeList.push(enriched);
+        });
+
+        return {
+            activeEmps: activeEmps,
+            todayValid: todayValid,
+            activeSiteList: activeSiteList,
+            onBreakList: onBreakList,
+            ontimeList: ontimeList,
+            lateList: lateList,
+            out24h: out24h
+        };
     }
-    // ============================================
-    //  RENDER STATS (same as before + caching)
-    // ============================================
+
     function renderStats() {
-        // Skip heavy DOM & Chart work when tab is hidden or on Desktop viewport (mobile UI is hidden >768px)
         if (document.hidden || window.innerWidth > 768) {
             if (!window._mobileStatsInterval) {
                 window._mobileStatsInterval = setInterval(renderStats, 30000);
@@ -330,185 +363,140 @@
         var emps = getEmployees();
         pollCount++;
 
-        if (!att) {
-            if (pollCount < MAX_POLLS) {
-                setTimeout(renderStats, POLL_INTERVAL);
-            }
-            return;
+        if (att.length === 0 && emps.length === 0 && pollCount < MAX_POLLS) {
+            setTimeout(renderStats, POLL_INTERVAL);
         }
 
-        // Build O(1) employee map by NID
-        var empMap = {};
-        if (emps) {
-            for (var ei = 0; ei < emps.length; ei++) {
-                if (emps[ei].nid) empMap[emps[ei].nid] = emps[ei];
-            }
-        }
+        var stats = (typeof window.computeDashboardLiveStats === 'function')
+            ? window.computeDashboardLiveStats()
+            : computeFallbackStats(att, emps);
 
-        // === 1 & 2. UNIFIED ACTIVE ON-SITE & DAILY STATS (100% consistent with Desktop!) ===
-        var activeMap = {};
-        var activeRecMap = {};
-        var activeCount = 0;
-        var activeNids = [];
-        var cntLate = 0, cntOntime = 0;
-        var lateNids = [], ontimeNids = [];
+        _lastUnified = stats;
+        _lastActiveList = stats.activeSiteList || [];
+        _lastLateList = stats.lateList || [];
+        _lastOntimeList = stats.ontimeList || [];
 
-        if (typeof window.computeDashboardLiveStats === 'function') {
-            var unified = window.computeDashboardLiveStats();
-            unified.activeSiteList.forEach(function (r) {
-                activeMap[r.nid] = r.status;
-                activeRecMap[r.nid] = r;
-                activeNids.push(r.nid);
-            });
-            activeCount = activeNids.length;
-            unified.lateList.forEach(function (r) { lateNids.push(r.nid); });
-            unified.ontimeList.forEach(function (r) { ontimeNids.push(r.nid); });
-            cntLate = lateNids.length;
-            cntOntime = ontimeNids.length;
-        } else {
-            var now = Date.now();
-            var rollingStart = now - (24 * 60 * 60 * 1000);
-            att.filter(function (a) { return a && !a.isGhost && a.ts >= rollingStart && a.ts <= now + 300000; })
-                .sort(function (a, b) { return a.ts - b.ts; })
-                .forEach(function (r) { activeMap[r.nid] = r.status; activeRecMap[r.nid] = r; });
+        var activeCount = _lastActiveList.length;
+        var cntOntime = _lastOntimeList.length;
+        var cntLate = _lastLateList.length;
+        var totalArrivals = cntOntime + cntLate;
+        var rate = totalArrivals > 0 ? Math.round((cntOntime / totalArrivals) * 100) : 0;
 
-            Object.keys(activeMap).forEach(function (nid) {
-                if (activeMap[nid] === 'datang' || activeMap[nid] === 'late' || activeMap[nid] === 'break_in') {
-                    activeCount++;
-                    activeNids.push(nid);
-                }
-            });
+        var setTxt = function (id, val) { var el = document.getElementById(id); if (el) el.textContent = val; };
+        setTxt('heroActiveCount_v2', activeCount);
+        setTxt('mobHeroTotalEmp', (stats.activeEmps || []).length);
+        setTxt('mobHeroOnBreak', (stats.onBreakList || []).length);
+        setTxt('mobHeroPulang', stats.out24h || 0);
 
-            var sod = new Date(); sod.setHours(0, 0, 0, 0);
-            var sodMs = sod.getTime();
-            var todayDatang = att.filter(function (a) {
-                return a && !a.isGhost && a.ts >= sodMs && (a.status === 'datang' || a.status === 'late');
-            });
+        setTxt('mobStatLate_v2', cntLate);
+        setTxt('mobStatOntime_v2', cntOntime);
+        setTxt('mobChartPercent_v2', rate + '%');
+        setTxt('mobChartTotal_v2', totalArrivals);
+        setTxt('mobDailyRateTag', rate + '% On-Time');
 
-            // Sort ASCENDING so we strictly evaluate the EARLIEST arrival per employee!
-            var seen = {};
-            todayDatang.sort(function (a, b) { return a.ts - b.ts; });
-            todayDatang.forEach(function (r) {
-                if (!seen[r.nid]) {
-                    seen[r.nid] = true;
-                    var emp = empMap[r.nid];
-                    var eff = emp ? (window.effectiveShiftFor ? window.effectiveShiftFor(emp, new Date(r.ts)) : emp.shift) : r.shift;
-                    var isLate = (window.calculateLateStatus && emp && eff && eff !== 'OFF')
-                        ? !!window.calculateLateStatus(emp, r.ts, eff)
-                        : (!!r.late || r.status === 'late');
-                    if (isLate) { cntLate++; lateNids.push(r.nid); }
-                    else { cntOntime++; ontimeNids.push(r.nid); }
-                }
-            });
-        }
-
-        _lastActiveNids = activeNids;
-        _lastAttMap = activeRecMap;
-        _lastLateNids = lateNids;
-        _lastOntimeNids = ontimeNids;
-
-        var heroEl = document.getElementById('heroActiveCount_v2') || document.getElementById('heroActiveCount');
-        if (heroEl) heroEl.textContent = activeCount;
-
-        var total = cntLate + cntOntime;
-        var rate = total ? Math.round((cntOntime / total) * 100) : 0;
-
-        var elLate = document.getElementById('mobStatLate_v2') || document.getElementById('mobStatLateNew');
-        var elOntime = document.getElementById('mobStatOntime_v2') || document.getElementById('mobStatOntimeNew');
-        var elPct = document.getElementById('mobChartPercent_v2') || document.getElementById('mobChartPercent');
-        var elTot = document.getElementById('mobChartTotal_v2') || document.getElementById('mobChartTotal');
-        var elCanvas = document.getElementById('mobDailyChart_v2') || document.getElementById('mobDailyChart');
-
-        if (elLate) elLate.textContent = cntLate;
-        if (elOntime) elOntime.textContent = cntOntime;
-        if (elPct) elPct.textContent = rate + '%';
-        if (elTot) elTot.textContent = total;
-
-        // === 3. CHART ===
-        if (elCanvas && window.Chart) {
-            try {
-                var existing = Chart.getChart(elCanvas);
-                if (existing) {
-                    chartInstance = existing;
-                }
-                if (chartInstance) {
-                    chartInstance.data.datasets[0].data = [cntOntime, cntLate];
-                    chartInstance.update();
-                } else {
-                    chartInstance = new Chart(elCanvas, {
-                        type: 'doughnut',
-                        data: {
-                            labels: ['Hadir (Ontime)', 'Terlambat'],
-                            datasets: [{
-                                data: [cntOntime, cntLate],
-                                backgroundColor: ['#22c55e', '#ef4444'],
-                                borderWidth: 0
-                            }]
-                        },
-                        options: {
-                            responsive: true,
-                            cutout: '75%',
-                            plugins: { legend: { display: false }, tooltip: { enabled: false } },
-                            maintainAspectRatio: false,
-                            animation: { duration: 600 }
-                        }
-                    });
-                }
-            } catch (e) {
-                console.warn('[mobile-stats] Chart error:', e);
+        // 1. Crisp Pure-CSS Conic Donut Ring (Zero lag, instant Retina rendering, works offline)
+        var ringEl = document.getElementById('mobDailyRing');
+        if (ringEl) {
+            if (totalArrivals > 0) {
+                ringEl.style.background = 'conic-gradient(#10b981 0% ' + rate + '%, #ef4444 ' + rate + '% 100%)';
+            } else {
+                ringEl.style.background = 'conic-gradient(#dbe7f3 0% 100%)';
             }
         }
 
-        // === 4. COMPANY PRESENCE GRID ===
+        // 2. Company Presence Grid (Sorted by highest headcount, zero overflow)
         var grid = document.getElementById('companyPresenceGridMobile');
-        if (grid && emps) {
+        if (grid) {
             var companyCounts = {};
-            Object.keys(activeMap).forEach(function (nid) {
-                if (activeMap[nid] === 'datang' || activeMap[nid] === 'break_in') {
-                    var emp = empMap[nid];
-                    if (emp) {
-                        var comp = emp.company || 'Lainnya';
-                        companyCounts[comp] = (companyCounts[comp] || 0) + 1;
-                    }
-                }
+            var companyTotals = {};
+            (stats.activeEmps || []).forEach(function (e) {
+                var c = String(e.company || 'Lainnya').trim() || 'Lainnya';
+                companyTotals[c] = (companyTotals[c] || 0) + 1;
+            });
+            _lastActiveList.forEach(function (rec) {
+                var c = String(rec.company || 'Lainnya').trim() || 'Lainnya';
+                companyCounts[c] = (companyCounts[c] || 0) + 1;
             });
 
-            var companies = Object.keys(companyCounts).sort();
-            var html = '';
-            companies.forEach(function (comp) {
-                html += '<div class="mob-comp-card" onclick="window.showMobileCompanyDetail(\'' + comp.replace(/'/g, "\\'") + '\')" ' +
-                    'style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;display:flex;justify-content:space-between;align-items:center;cursor:pointer;">' +
-                    '<div style="font-size:0.75rem;font-weight:600;color:#334155;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px;">' + comp + '</div>' +
-                    '<div style="font-size:0.8rem;font-weight:700;padding:2px 8px;border-radius:99px;min-width:24px;text-align:center;background:#dbeafe;color:#2563eb;">' + companyCounts[comp] + '</div>' +
-                    '</div>';
+            var companies = Object.keys(companyCounts).sort(function (a, b) {
+                return companyCounts[b] - companyCounts[a] || a.localeCompare(b);
             });
+            setTxt('mobCompCountBadge', companies.length + ' PT');
 
             if (companies.length === 0) {
-                html = '<div style="grid-column:1/-1;text-align:center;opacity:0.6;font-size:0.8rem;padding:10px;">Belum ada data</div>';
+                grid.innerHTML = '<div class="mob-empty-txt" style="grid-column:1/-1;">Belum ada personil aktif di lokasi.</div>';
+            } else {
+                grid.innerHTML = companies.map(function (comp) {
+                    var cnt = companyCounts[comp];
+                    var tot = Math.max(cnt, companyTotals[comp] || cnt);
+                    var pct = Math.min(100, Math.round((cnt / tot) * 100));
+                    var safeJs = comp.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    return '<div class="mob-comp-card" onclick="window.showMobileCompanyDetail(\'' + safeJs + '\')">' +
+                        '<div class="mob-comp-top">' +
+                        '<div class="mob-comp-name" title="' + escHtml(comp) + '">' + escHtml(comp) + '</div>' +
+                        '<span class="mob-comp-badge">' + cnt + '</span>' +
+                        '</div>' +
+                        '<div class="mob-comp-bar"><span style="width:' + pct + '%"></span></div>' +
+                        '<div class="mob-comp-sub">' + cnt + ' / ' + tot + ' aktif (' + pct + '%)</div>' +
+                        '</div>';
+                }).join('');
             }
-
-            grid.innerHTML = html;
         }
 
-        // === 5. OVERTIME PANEL ===
-        renderOvertime(att, emps);
+        // 3. Recent Activity Feed (6 latest scans today)
+        var actList = document.getElementById('mobRecentActivityList');
+        if (actList) {
+            var recent = (stats.todayValid || []).slice().sort(function (a, b) { return b.ts - a.ts; }).slice(0, 6);
+            if (recent.length === 0) {
+                actList.innerHTML = '<div class="mob-empty-txt">Belum ada transaksi scan hari ini.</div>';
+            } else {
+                var empByNid = stats.empByNid || null;
+                actList.innerHTML = recent.map(function (r) {
+                    var emp = empByNid ? empByNid.get(r.nid) : null;
+                    var name = (emp && emp.name) || r.name || r.nid;
+                    var comp = (emp && emp.company) || r.company || '-';
+                    var stLabel = 'Masuk';
+                    var stCls = 'st-in';
+                    if (r.status === 'pulang') { stLabel = 'Pulang'; stCls = 'st-out'; }
+                    else if (r.status === 'break_out') { stLabel = 'Izin'; stCls = 'st-warn'; }
+                    else if (r.status === 'break_in') { stLabel = 'Kembali'; stCls = 'st-in'; }
+                    else if (r.late || r.status === 'late') { stLabel = 'Telat'; stCls = 'st-late'; }
 
-        // === 6. SHIFT INFO BADGE ===
+                    return '<div class="mob-act-row">' +
+                        '<div class="mob-act-avatar">' + escHtml(initialsOf(name)) + '</div>' +
+                        '<div class="mob-act-info">' +
+                        '<div class="mob-act-name">' + escHtml(name) + '</div>' +
+                        '<div class="mob-act-sub">' + escHtml(comp) + '</div>' +
+                        '</div>' +
+                        '<div class="mob-act-right">' +
+                        '<span class="mob-act-badge ' + stCls + '">' + stLabel + '</span>' +
+                        '<span class="mob-act-time">' + formatTime(r.ts) + '</span>' +
+                        '</div>' +
+                        '</div>';
+                }).join('');
+            }
+        }
+
+        // 4. Overtime & Shift Badge
+        renderOvertime(att, emps);
         renderShiftInfo();
 
-        // Keep updating via fallback interval instead of fast poll
         if (!window._mobileStatsInterval) {
-            window._mobileStatsInterval = setInterval(renderStats, 30000); // 30s fallback
+            window._mobileStatsInterval = setInterval(renderStats, 30000);
         }
     }
 
-    // Expose global trigger for realtime updates
-    window.triggerMobileUpdate = function(newRecord) {
+    // ============================================
+    //  REALTIME TOAST & UPDATE TRIGGER
+    // ============================================
+    window.triggerMobileUpdate = function (newRecord) {
         renderStats();
         if (newRecord && newRecord.status) {
-            var actionText = newRecord.status === 'datang' ? 'hadir' : (newRecord.status === 'pulang' ? 'pulang' : newRecord.status);
+            var actionText = newRecord.status === 'datang' ? 'hadir' :
+                (newRecord.status === 'pulang' ? 'pulang' :
+                    (newRecord.status === 'break_out' ? 'izin keluar' : 'kembali masuk'));
             var colorClass = newRecord.status === 'datang' ? (newRecord.late ? 'red' : 'green') : 'blue';
-            showMobileToast('<b>' + (newRecord.name || newRecord.nid) + '</b> baru saja ' + actionText, colorClass);
+            showMobileToast('<b>' + escHtml(newRecord.name || newRecord.nid) + '</b> baru saja ' + actionText, colorClass);
         }
     };
 
@@ -518,35 +506,29 @@
 
         var toast = document.createElement('div');
         toast.className = 'mob-toast ' + (colorClass || 'blue');
-        toast.innerHTML = '<div class="toast-icon">' + (colorClass === 'green' ? '✅' : (colorClass === 'red' ? '⏰' : 'ℹ️')) + '</div>' +
-                          '<div class="toast-msg">' + msg + '</div>';
-        
+        toast.innerHTML = '<div class="toast-dot"></div><div class="toast-msg">' + msg + '</div>';
         container.appendChild(toast);
-        
-        // Trigger reflow
+
         void toast.offsetWidth;
         toast.classList.add('show');
 
-        setTimeout(function() {
+        setTimeout(function () {
             toast.classList.remove('show');
-            setTimeout(function() {
+            setTimeout(function () {
                 if (toast.parentNode) toast.parentNode.removeChild(toast);
-            }, 300); // match transition
-        }, 4000);
+            }, 260);
+        }, 3800);
     }
 
     // ============================================
     //  OVERTIME LOGIC
     // ============================================
-    var _lastOvertimeList = [];
-    var OT_THRESHOLD_MS = 1 * 60 * 1000; // 1 minute threshold
-
     function getShifts() {
         if (window.shifts) return window.shifts;
         try {
             var raw = localStorage.getItem('SA_SHIFTS');
             if (raw) return JSON.parse(raw);
-        } catch (e) { }
+        } catch (e) {}
         return null;
     }
 
@@ -579,7 +561,6 @@
                     isLive: r.isLive,
                     duration: r.desc,
                     durationMs: r.durationMs,
-                    shiftEnd: r.shiftEnd,
                     time: r.timeInStr || '-',
                     outTime: r.actualOut || '-'
                 };
@@ -592,32 +573,21 @@
             var shiftStart = parseTodayHM(shifts.DAYTIME.start);
             if (shiftEnd < shiftStart) shiftEnd.setDate(shiftEnd.getDate() + 1);
 
-            var todayAtt = att.filter(function (a) { return a && !a.isGhost && a.ts >= sodMs; })
+            var todayAtt = att.filter(function (a) { return a && !a.isGhost && Number(a.ts) >= sodMs; })
                 .sort(function (a, b) { return a.ts - b.ts; });
 
             emps.forEach(function (emp) {
                 if (String(emp.status || '').toLowerCase() === 'non-aktif') return;
                 var isDaytime = (emp.shift === 'DAYTIME') || (emp.shift && emp.shift.toLowerCase().indexOf('day') >= 0);
-                if (window.effectiveShiftFor) {
-                    var eff = window.effectiveShiftFor(emp, now);
-                    if (eff && eff !== 'OFF' && eff !== 'DAYTIME') isDaytime = false;
-                }
                 if (!isDaytime) return;
 
-                var came = null;
+                var came = null, left = null;
                 for (var i = 0; i < todayAtt.length; i++) {
-                    if (todayAtt[i].nid === emp.nid && (todayAtt[i].status === 'datang' || todayAtt[i].status === 'late')) {
-                        came = todayAtt[i]; break;
-                    }
+                    if (todayAtt[i].nid !== emp.nid) continue;
+                    if (!came && (todayAtt[i].status === 'datang' || todayAtt[i].status === 'late')) came = todayAtt[i];
+                    else if (came && todayAtt[i].status === 'pulang' && todayAtt[i].ts > came.ts) left = todayAtt[i];
                 }
                 if (!came) return;
-
-                var left = null;
-                for (var j = 0; j < todayAtt.length; j++) {
-                    if (todayAtt[j].nid === emp.nid && todayAtt[j].status === 'pulang' && todayAtt[j].ts > came.ts) {
-                        left = todayAtt[j]; // pick LATEST pulang
-                    }
-                }
 
                 var otMs = 0;
                 var isLive = !left;
@@ -626,8 +596,7 @@
 
                 var otMins = Math.floor(otMs / 60000);
                 if (otMins >= 1 && otMins <= 720) {
-                    var h = Math.floor(otMins / 60);
-                    var m = otMins % 60;
+                    var h = Math.floor(otMins / 60), m = otMins % 60;
                     results.push({
                         nid: emp.nid,
                         name: emp.name,
@@ -636,8 +605,7 @@
                         isLive: isLive,
                         duration: h > 0 ? (m > 0 ? h + 'j ' + m + 'm' : h + 'j') : m + 'm',
                         durationMs: otMs,
-                        shiftEnd: shifts.DAYTIME.end,
-                        time: came ? formatTime(came.ts) : '-',
+                        time: formatTime(came.ts),
                         outTime: left ? formatTime(left.ts) : '-'
                     });
                 }
@@ -647,7 +615,7 @@
         _lastOvertimeList = results;
 
         if (results.length > 0) {
-            panel.style.display = 'block';
+            panel.style.display = 'flex';
             if (countEl) countEl.textContent = results.length;
         } else {
             panel.style.display = 'none';
@@ -656,18 +624,17 @@
 
     function showOvertimeDetail() {
         if (_lastOvertimeList.length === 0) return;
-
         var items = _lastOvertimeList.map(function (ot) {
             return {
                 name: ot.name,
                 job: ot.job,
                 company: ot.company,
                 time: ot.isLive ? 'Masuk: ' + ot.time : 'Pulang: ' + ot.outTime,
-                tag: (ot.isLive ? '🔴 ' : '✅ ') + ot.duration,
+                tag: (ot.isLive ? 'Live • ' : 'Selesai • ') + ot.duration,
                 tagClass: ot.isLive ? 'red' : 'green'
             };
         });
-        openMobileDetail('Karyawan Lembur (Daytime)', items, 'red');
+        openMobileDetail('Karyawan Lembur (Daytime)', items, 'amber');
     }
     window._showOvertimeDetail = showOvertimeDetail;
 
@@ -678,10 +645,11 @@
     var GROUP_KEYS = ['A', 'B', 'C', 'D', 'DAYTIME'];
 
     function getSchedule() {
+        if (window.sched) return window.sched;
         try {
             var raw = localStorage.getItem('SA_SHIFT_MONTHLY');
             if (raw) return JSON.parse(raw);
-        } catch (e) { }
+        } catch (e) {}
         return null;
     }
 
@@ -691,73 +659,51 @@
     }
 
     function isInTimeWindow(currentMin, startMin, endMin) {
-        if (startMin <= endMin) {
-            return currentMin >= startMin && currentMin < endMin;
-        } else {
-            // Cross midnight (e.g. 23:30 - 07:30)
-            return currentMin >= startMin || currentMin < endMin;
-        }
+        return startMin <= endMin
+            ? (currentMin >= startMin && currentMin < endMin)
+            : (currentMin >= startMin || currentMin < endMin);
     }
 
     function getActiveShifts() {
         var shifts = getShifts();
         if (!shifts) return [];
-
         var m = minutesNow();
-        var shiftCodes = ['P', 'S', 'M', 'DAYTIME'];
         var active = [];
 
-        shiftCodes.forEach(function (code) {
+        ['P', 'S', 'M', 'DAYTIME'].forEach(function (code) {
             var s = shifts[code];
             if (!s || !s.start || !s.end) return;
-            var parts1 = s.start.split(':').map(Number);
-            var parts2 = s.end.split(':').map(Number);
-            var startMin = parts1[0] * 60 + parts1[1];
-            var endMin = parts2[0] * 60 + parts2[1];
+            var p1 = s.start.split(':').map(Number);
+            var p2 = s.end.split(':').map(Number);
+            if (!isInTimeWindow(m, p1[0] * 60 + p1[1], p2[0] * 60 + p2[1])) return;
 
-            if (isInTimeWindow(m, startMin, endMin)) {
-                // Find groups scheduled for this shift today
-                var groups = [];
-
-                // Try using app.js's effectiveShiftFor
-                if (window.effectiveShiftFor) {
-                    GROUP_KEYS.forEach(function (g) {
-                        if (g === 'DAYTIME') return; // DAYTIME handled separately
-                        var eff = window.effectiveShiftFor({ shift: g }, new Date());
-                        if (eff === code) groups.push(g);
-                    });
-                    // DAYTIME-specific check
-                    if (code === 'DAYTIME') {
-                        var eff2 = window.effectiveShiftFor({ shift: 'DAYTIME' }, new Date());
-                        if (eff2 === 'DAYTIME') groups.push('DAY');
-                    }
-                } else {
-                    // Fallback: read from monthly schedule
-                    var sched = getSchedule();
-                    var today = new Date();
-                    var monthKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
-                    var dayNum = String(today.getDate());
-
-                    if (sched && sched[monthKey]) {
-                        var monthData = sched[monthKey];
-                        ['A', 'B', 'C', 'D'].forEach(function (g) {
-                            if (monthData[g] && monthData[g][dayNum] === code) {
-                                groups.push(g);
-                            }
-                        });
-                    }
-                    if (code === 'DAYTIME') groups.push('DAY');
-                }
-
-                active.push({
-                    code: code,
-                    label: SHIFT_LABELS[code] || code,
-                    time: s.start + '–' + s.end,
-                    groups: groups
+            var groups = [];
+            if (window.effectiveShiftFor) {
+                GROUP_KEYS.forEach(function (g) {
+                    if (g === 'DAYTIME') return;
+                    if (window.effectiveShiftFor({ shift: g }, new Date()) === code) groups.push(g);
                 });
+                if (code === 'DAYTIME') groups.push('DAY');
+            } else {
+                var sched = getSchedule();
+                var today = new Date();
+                var mk = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
+                var dayNum = String(today.getDate());
+                if (sched && sched[mk]) {
+                    ['A', 'B', 'C', 'D'].forEach(function (g) {
+                        if (sched[mk][g] && sched[mk][g][dayNum] === code) groups.push(g);
+                    });
+                }
+                if (code === 'DAYTIME') groups.push('DAY');
             }
-        });
 
+            active.push({
+                code: code,
+                label: SHIFT_LABELS[code] || code,
+                time: s.start + '–' + s.end,
+                groups: groups
+            });
+        });
         return active;
     }
 
@@ -767,93 +713,76 @@
         if (!codeEl || !groupEl) return;
 
         var active = getActiveShifts();
-
         if (active.length === 0) {
             codeEl.textContent = 'OFF';
             groupEl.textContent = 'Tidak ada shift';
             return;
         }
-
-        // Show first active shift (most common: only 1 shift active)
         var main = active[0];
-        codeEl.textContent = main.label;
-        var groupStr = main.groups.length > 0 ? 'Grup ' + main.groups.join(', ') : '';
-        if (active.length > 1) {
-            groupStr += ' +' + (active.length - 1);
-        }
-        groupEl.textContent = groupStr || main.time;
+        codeEl.textContent = 'Shift ' + main.label;
+        var groupStr = main.groups.length > 0 ? 'Grup ' + main.groups.join(', ') : main.time;
+        if (active.length > 1) groupStr += ' +' + (active.length - 1);
+        groupEl.textContent = groupStr;
     }
 
     function showShiftDetail() {
         var active = getActiveShifts();
-        if (active.length === 0) {
-            openMobileDetail('Shift Aktif Saat Ini', [{
-                name: 'Tidak ada shift berjalan',
-                job: '-',
-                company: '-',
-                time: '-',
-                tag: 'OFF',
-                tagClass: 'blue'
-            }], 'blue');
-            return;
-        }
-
         var items = [];
         active.forEach(function (s) {
-            var groupStr = s.groups.length > 0 ? 'Grup ' + s.groups.join(', ') : 'Tidak ada grup';
             items.push({
                 name: 'Shift ' + s.label + ' (' + s.code + ')',
-                job: groupStr,
-                company: 'Jam: ' + s.time,
+                job: s.groups.length > 0 ? 'Grup ' + s.groups.join(', ') : 'Tanpa grup terjadwal',
+                company: 'Jam Kerja: ' + s.time,
                 time: s.code,
-                tag: '🟢 Aktif',
+                tag: 'Aktif',
                 tagClass: 'green'
             });
         });
 
-        // Also show inactive shifts
         var shifts = getShifts();
         if (shifts) {
             ['P', 'S', 'M', 'DAYTIME'].forEach(function (code) {
                 var s = shifts[code];
                 if (!s) return;
-                var isActive = active.some(function (a) { return a.code === code; });
-                if (!isActive) {
+                if (!active.some(function (a) { return a.code === code; })) {
                     items.push({
                         name: 'Shift ' + (SHIFT_LABELS[code] || code),
-                        job: 'Jam: ' + s.start + '–' + s.end,
-                        company: '-',
+                        job: 'Jam Kerja: ' + s.start + '–' + s.end,
+                        company: 'Jadwal Standar PLTU Ampana',
                         time: code,
-                        tag: 'Tidak aktif',
-                        tagClass: 'red'
+                        tag: 'Off-Duty',
+                        tagClass: 'blue'
                     });
                 }
             });
         }
-
-        openMobileDetail('Info Shift Hari Ini', items, 'green');
+        openMobileDetail('Jadwal Shift Hari Ini', items, 'green');
     }
     window._showShiftDetail = showShiftDetail;
 
     // ============================================
-    //  INIT
+    //  INIT (INSTANT RENDER + REACTIVE SYNC)
     // ============================================
     function init() {
-        setTimeout(function () {
-            renderStats();
-            bindClickHandlers();
-        }, 1500);
+        // Render segera dari cache lokal tanpa jeda 1.5 detik
+        renderStats();
+        setTimeout(renderStats, 600);
 
-        // Re-render when switching back to tab or resizing into mobile viewport
+        // Langsung refresh saat Supabase sync / realtime masuk
+        window.addEventListener('data:synced', function () {
+            if (window.innerWidth <= 768) renderStats();
+        });
+
         document.addEventListener('visibilitychange', function () {
             if (!document.hidden && window.innerWidth <= 768) renderStats();
         });
+
         var resizeTimer = null;
         window.addEventListener('resize', function () {
             clearTimeout(resizeTimer);
             resizeTimer = setTimeout(function () {
                 if (window.innerWidth <= 768) renderStats();
-            }, 250);
+            }, 220);
         });
     }
 
