@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="scan-styles.css?v=perf_v5" />
+  <link rel="stylesheet" href="scan-styles.css?v=perf_v6" />
 
   <!-- Supabase & SweetAlert2 (non-blocking defer; XLSX dimuat on-demand saat unduh laporan) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
@@ -52,6 +52,7 @@
           </div>
         </div>
         <div id="overlayStatus" class="emp-status">MASUK - TEPAT WAKTU</div>
+        <div id="overlaySubAlert" class="emp-sub-alert" style="display:none;"></div>
       </div>
     </div>
     <div class="overlay-progress-track">
@@ -380,6 +381,6 @@
       }
     });
   </script>
-  <script src="scan_logic.js?v=perf_v5" defer></script>
+  <script src="scan_logic.js?v=perf_v6" defer></script>
 </body>
 </html>

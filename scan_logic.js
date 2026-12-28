@@ -207,6 +207,11 @@
         return { isLate: !!rec.late || rec.status === 'late', lateMin: 0, effShift: rec.shift || '-' };
     }
 
+    function isEmpInactive(emp) {
+        const s = String(emp?.status || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+        return s === 'nonaktif' || s === 'inactive';
+    }
+
     // === UNIFIED 100% ACCURATE LIVE STATS ENGINE (MATCHES DASHBOARD & EMERGENCY MUSTER) ===
     function computeScanLiveStats() {
         const nowDate = new Date();
@@ -216,7 +221,7 @@
         const sod = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), 0, 0, 0, 0).getTime();
 
         const allEmps = Array.isArray(window.employees) ? window.employees : [];
-        const activeEmps = allEmps.filter(e => e && String(e.status || '').trim().toLowerCase() !== 'non-aktif');
+        const activeEmps = allEmps.filter(e => e && !isEmpInactive(e));
 
         const empByNid = new Map();
         const empByClean = new Map();
@@ -579,11 +584,18 @@
             return false;
         }
 
-        if (String(emp.status || '').trim().toLowerCase() === 'non-aktif') {
-            setScanBoxState('error', `${emp.name} berstatus Non-Aktif`);
-            if (window.Swal) {
-                Swal.fire('Akses Ditolak', `${emp.name} (${emp.nid}) berstatus Non-Aktif.`, 'error').then(safeFocusScanInput);
-            }
+        if (isEmpInactive(emp)) {
+            setScanBoxState('error', `AKSES DITOLAK • ${emp.name} berstatus NON-AKTIF`);
+            showOverlay(emp, {
+                ts: Date.now(),
+                status: 'rejected_inactive',
+                nid: emp.nid,
+                name: emp.name,
+                title: emp.title || '-',
+                company: emp.company || '-',
+                shift: emp.shift || '-',
+                rejectedInactive: true
+            });
             return false;
         }
 
@@ -747,6 +759,8 @@
         const shiftEl = document.getElementById('overlayShift');
         const timeEl = document.getElementById('overlayTime');
         const statusEl = document.getElementById('overlayStatus');
+        const subAlertEl = document.getElementById('overlaySubAlert');
+        const brandTagEl = overlay.querySelector('.overlay-brand-tag');
         if (!overlay || !img || !nameEl || !statusEl) return;
 
         // Foto dengan fallback aman jika kosong/gagal muat
@@ -772,28 +786,45 @@
         if (shiftEl) shiftEl.textContent = shiftLabel;
         if (timeEl) timeEl.textContent = scanTimeStr;
 
+        const isRejected = !!record.rejectedInactive || record.status === 'rejected_inactive';
+        overlay.classList.toggle('is-rejected', isRejected);
+        if (brandTagEl) brandTagEl.textContent = isRejected ? 'AKSES DITOLAK • NON-AKTIF' : 'AMAN-S • PLN NPS';
+
         let statusText = '';
         let color = '#15803d';
         let bg = '#f0fdf4';
         let border = '#86efac';
 
-        if (record.status === 'break_out') {
-            statusText = 'IZIN KELUAR / ISTIRAHAT';
-            color = '#b45309'; bg = '#fffbeb'; border = '#fcd34d';
-        } else if (record.status === 'break_in') {
-            statusText = 'KEMBALI MASUK KERJA';
-            color = '#0f766e'; bg = '#f0fdfa'; border = '#5eead4';
-        } else if (record.status === 'pulang') {
-            statusText = 'BERHASIL PULANG';
-            color = '#b45309'; bg = '#fffbeb'; border = '#fcd34d';
-        } else if (record.late) {
-            const { lateMin } = resolveLateDetails(emp, record);
-            const lateSuffix = lateMin > 0 ? ` (+${lateMin} MENIT)` : '';
-            statusText = `BERHASIL DATANG • TERLAMBAT${lateSuffix}`;
-            color = '#b91c1c'; bg = '#fef2f2'; border = '#fca5a5';
+        if (isRejected) {
+            statusText = '⛔ KARYAWAN TIDAK AKTIF — AKSES DITOLAK';
+            color = '#dc2626'; bg = '#fef2f2'; border = '#f87171';
+            if (subAlertEl) {
+                subAlertEl.textContent = 'Status karyawan NON-AKTIF di database. Absensi tidak dicatat — hubungi Admin untuk mengaktifkan kembali.';
+                subAlertEl.style.display = 'block';
+            }
         } else {
-            statusText = 'BERHASIL DATANG • TEPAT WAKTU';
-            color = '#15803d'; bg = '#f0fdf4'; border = '#86efac';
+            if (subAlertEl) {
+                subAlertEl.textContent = '';
+                subAlertEl.style.display = 'none';
+            }
+            if (record.status === 'break_out') {
+                statusText = 'IZIN KELUAR / ISTIRAHAT';
+                color = '#b45309'; bg = '#fffbeb'; border = '#fcd34d';
+            } else if (record.status === 'break_in') {
+                statusText = 'KEMBALI MASUK KERJA';
+                color = '#0f766e'; bg = '#f0fdfa'; border = '#5eead4';
+            } else if (record.status === 'pulang') {
+                statusText = 'BERHASIL PULANG';
+                color = '#b45309'; bg = '#fffbeb'; border = '#fcd34d';
+            } else if (record.late) {
+                const { lateMin } = resolveLateDetails(emp, record);
+                const lateSuffix = lateMin > 0 ? ` (+${lateMin} MENIT)` : '';
+                statusText = `BERHASIL DATANG • TERLAMBAT${lateSuffix}`;
+                color = '#b91c1c'; bg = '#fef2f2'; border = '#fca5a5';
+            } else {
+                statusText = 'BERHASIL DATANG • TEPAT WAKTU';
+                color = '#15803d'; bg = '#f0fdf4'; border = '#86efac';
+            }
         }
 
         statusEl.textContent = statusText;
@@ -807,7 +838,7 @@
         }
         if (accent) accent.style.background = color;
 
-        const DURATION_MS = 3500;
+        const DURATION_MS = isRejected ? 4500 : 3500;
         if (progress) {
             progress.style.background = color;
             progress.style.animation = 'none';
@@ -1384,6 +1415,13 @@
                         const exists = Array.from(manualShift.options).some(opt => opt.value === emp.shift);
                         if (!exists) manualShift.add(new Option(emp.shift, emp.shift));
                         manualShift.value = emp.shift;
+                    }
+
+                    if (isEmpInactive(emp)) {
+                        if (infoSlot) {
+                            infoSlot.innerHTML = `<div id="manualTypeInfo" style="color:#b91c1c;background:#fef2f2;border-color:#fca5a5;">⛔ Karyawan ini berstatus <b>NON-AKTIF</b> — akses absensi ditolak.</div>`;
+                        }
+                        return;
                     }
 
                     // Deteksi otomatis status izin keluar hari ini

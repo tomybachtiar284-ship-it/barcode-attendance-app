@@ -1369,6 +1369,30 @@ h1, h2, h3, h4, h5, h6 {
   width: 100%;
 }
 
+.emp-sub-alert {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #991b1b;
+  background: #fff1f2;
+  border: 1px dashed #fca5a5;
+  border-radius: 9px;
+  padding: 7px 10px;
+  text-align: center;
+  line-height: 1.35;
+}
+
+#employeePhotoOverlay.is-rejected {
+  border-width: 3px;
+  border-color: #dc2626 !important;
+  box-shadow: 0 28px 72px rgba(153, 27, 27, 0.44);
+}
+
+#employeePhotoOverlay.is-rejected .overlay-brand-tag {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
 .overlay-progress-track {
   position: absolute;
   left: 0;

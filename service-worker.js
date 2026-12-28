@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aman-s-v13-bulk-dormant';
+const CACHE_NAME = 'aman-s-v14-inactive-dup-guard';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',

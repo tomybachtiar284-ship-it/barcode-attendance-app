@@ -19,7 +19,7 @@
     rel="stylesheet">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="styles.css?v=perf_v22" />
+  <link rel="stylesheet" href="styles.css?v=perf_v23" />
 
   <!-- Swiper JS & CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css" />
@@ -2545,6 +2545,7 @@
     <form method="dialog" class="modal">
       <button type="button" class="modal-close" id="btnCloseEmp" aria-label="Tutup">×</button>
       <h3 id="empModalTitle" data-i18n="modal_title_add_emp">Tambah Karyawan</h3>
+      <div id="empDupInlineBanner" class="emp-dup-inline hidden" role="status"></div>
       <div class="grid-2">
         <label><span data-i18n="modal_label_nid">NID</span> <input id="fNid" required></label>
         <label><span data-i18n="modal_label_name">Nama</span> <input id="fName" required></label>
@@ -2607,6 +2608,37 @@
             data-i18n="modal_btn_save">Simpan</span></button>
       </div>
     </form>
+  </dialog>
+
+  <!-- MODAL: DETEKSI DUPLIKAT KARYAWAN (NAMA / NID SAMA) -->
+  <dialog id="empDupModal" class="modal emp-dup-modal">
+    <div class="emp-dup-head">
+      <div class="emp-dup-head-copy">
+        <h3 id="empDupModalTitle">Data Karyawan Serupa Ditemukan</h3>
+        <p id="empDupModalSub">Apakah karyawan yang Anda maksud adalah data yang sudah ada di bawah ini?</p>
+      </div>
+      <button type="button" class="emp-dup-close" id="btnDupCloseX" aria-label="Tutup">×</button>
+    </div>
+
+    <div class="emp-dup-body">
+      <div id="empDupList" class="emp-dup-list"></div>
+      <div id="empDupNote" class="emp-dup-note"></div>
+    </div>
+
+    <div class="emp-dup-actions">
+      <button type="button" id="btnDupUseExisting" class="btn emp-dup-btn-primary">
+        ✅ Ya, Gunakan &amp; Aktifkan Data Ini
+      </button>
+      <button type="button" id="btnDupEditCompany" class="btn emp-dup-btn-amber">
+        ✏️ Ya, Edit / Pindah Perusahaan
+      </button>
+      <button type="button" id="btnDupCreateNew" class="btn emp-dup-btn-outline">
+        ➕ Bukan, Buat Baru (Orang Berbeda)
+      </button>
+      <button type="button" id="btnDupCancel" class="btn ghost">
+        Kembali
+      </button>
+    </div>
   </dialog>
 
   <!-- MODAL: VIEW EMPLOYEE (READ ONLY) -->
@@ -2921,9 +2953,9 @@
     </div>
   </nav>
 
-  <script src="js/utils.js?v=perf_v22" defer></script>
-  <script src="app.js?v=perf_v22" defer></script>
-  <script src="mobile-stats.js?v=perf_v22" defer></script>
+  <script src="js/utils.js?v=perf_v23" defer></script>
+  <script src="app.js?v=perf_v23" defer></script>
+  <script src="mobile-stats.js?v=perf_v23" defer></script>
 </body>
 
 </html>

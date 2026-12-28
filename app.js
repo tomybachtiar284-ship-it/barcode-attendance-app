@@ -4161,6 +4161,8 @@ function fs(btnSel, targetSel) {
     editIdx = index;
     camDataUrl = null;
     $('#empPhotoPreview')?.remove();
+    const dupBanner = document.getElementById('empDupInlineBanner');
+    if (dupBanner) { dupBanner.classList.add('hidden'); dupBanner.innerHTML = ''; }
 
     $('#empModalTitle').textContent = t(index >= 0 ? 'modal_title_edit_emp' : 'modal_title_add_emp');
     $('#fNid').value = data?.nid || ''; $('#fName').value = data?.name || '';
@@ -4172,9 +4174,196 @@ function fs(btnSel, targetSel) {
     $('#fPhotoFile').value = '';
     $('#empModal')?.showModal();
   }
-  function closeEmp() { $('#empModal')?.close(); }
+  function closeEmp() {
+    $('#empModal')?.close();
+    const dupBanner = document.getElementById('empDupInlineBanner');
+    if (dupBanner) { dupBanner.classList.add('hidden'); dupBanner.innerHTML = ''; }
+  }
   $('#btnCloseEmp')?.addEventListener('click', closeEmp);
   $('#btnExitEmp')?.addEventListener('click', closeEmp);
+
+  // === SMART DUPLICATE EMPLOYEE DETECTION (NAMA / NID SAMA — REAKTIVASI / EDIT PERUSAHAAN) ===
+  function normEmpName(v) {
+    return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+  function normEmpNid(v) {
+    return String(v || '').trim().toLowerCase();
+  }
+
+  function findDuplicateEmployees(nid, name) {
+    const nNid = normEmpNid(nid);
+    const nName = normEmpName(name);
+    let exactNidMatch = null;
+    const matches = [];
+    const seen = new Set();
+
+    employees.forEach((e, idx) => {
+      if (!e || !e.nid) return;
+      const isNidHit = !!nNid && normEmpNid(e.nid) === nNid;
+      const isNameHit = !!nName && nName.length >= 2 && normEmpName(e.name) === nName;
+      if (isNidHit || isNameHit) {
+        const key = String(e.nid);
+        if (!seen.has(key)) {
+          seen.add(key);
+          const item = { emp: e, idx, isNidHit, isNameHit };
+          if (isNidHit) {
+            exactNidMatch = item;
+            matches.unshift(item);
+          } else {
+            matches.push(item);
+          }
+        }
+      }
+    });
+    return { exactNidMatch, matches };
+  }
+
+  function updateEmpInlineDupHint() {
+    const banner = document.getElementById('empDupInlineBanner');
+    if (!banner) return;
+    if (editIdx >= 0) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+      return;
+    }
+    const nidVal = $('#fNid')?.value || '';
+    const nameVal = $('#fName')?.value || '';
+    const { exactNidMatch, matches } = findDuplicateEmployees(nidVal, nameVal);
+    if (matches.length === 0) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+      return;
+    }
+    const first = matches[0].emp;
+    const statusLbl = isEmpInactive(first) ? 'Non-Aktif' : 'Aktif';
+    const reason = exactNidMatch ? `NID "${esc(first.nid)}"` : `Nama "${esc(first.name)}"`;
+    banner.innerHTML = `
+      <div class="emp-dup-inline-text">
+        ⚠️ <b>${reason}</b> sudah terdaftar (${esc(first.company || '-')} • <b>${statusLbl}</b>)${matches.length > 1 ? ` + ${matches.length - 1} data lainnya` : ''}. Klik <b>Simpan</b> untuk memilih opsi gunakan data lama atau ubah perusahaannya.
+      </div>`;
+    banner.classList.remove('hidden');
+  }
+
+  $('#fNid')?.addEventListener('input', debounce(updateEmpInlineDupHint, 220));
+  $('#fName')?.addEventListener('input', debounce(updateEmpInlineDupHint, 220));
+
+  function openDuplicateChoiceModal(draftEmp, dupInfo) {
+    return new Promise((resolve) => {
+      const dlg = document.getElementById('empDupModal');
+      const listEl = document.getElementById('empDupList');
+      const titleEl = document.getElementById('empDupModalTitle');
+      const subEl = document.getElementById('empDupModalSub');
+      const noteEl = document.getElementById('empDupNote');
+      const btnUse = document.getElementById('btnDupUseExisting');
+      const btnEdit = document.getElementById('btnDupEditCompany');
+      const btnNew = document.getElementById('btnDupCreateNew');
+      const btnCancel = document.getElementById('btnDupCancel');
+      const btnX = document.getElementById('btnDupCloseX');
+      if (!dlg || !listEl) return resolve({ action: 'cancel' });
+
+      const { exactNidMatch, matches } = dupInfo;
+      let selectedIdx = 0;
+
+      if (titleEl) {
+        titleEl.textContent = exactNidMatch
+          ? 'NID / Barcode Sudah Terdaftar'
+          : 'Nama Karyawan Sudah Terdaftar di Database';
+      }
+      if (subEl) {
+        subEl.textContent = 'Apakah karyawan yang Anda maksud adalah data di bawah ini? Jika ya, Anda tidak perlu membuat barcode ulang.';
+      }
+
+      const renderCards = () => {
+        listEl.innerHTML = matches.map((m, i) => {
+          const e = m.emp;
+          const inactive = isEmpInactive(e);
+          const sel = i === selectedIdx;
+          const matchTag = m.isNidHit && m.isNameHit
+            ? 'NID & Nama Sama'
+            : (m.isNidHit ? 'NID Sama' : 'Nama Sama');
+          const avatarHtml = e.photo
+            ? `<div class="emp-dup-avatar has-photo" style="background-image:url('${esc(e.photo)}')"></div>`
+            : `<div class="emp-dup-avatar">${esc(getEmpInitials(e.name))}</div>`;
+          const compChanged = draftEmp.company && String(draftEmp.company).trim().toLowerCase() !== String(e.company || '').trim().toLowerCase();
+          return `
+            <div class="emp-dup-card ${sel ? 'is-selected' : ''}" data-dup-i="${i}">
+              <input type="radio" name="empDupPick" value="${i}" ${sel ? 'checked' : ''} aria-label="Pilih ${esc(e.name)}">
+              ${avatarHtml}
+              <div class="emp-dup-card-info">
+                <div class="emp-dup-card-top">
+                  <strong>${esc(e.name)}</strong>
+                  <span class="emp-dup-status ${inactive ? 'st-inactive' : 'st-active'}">${inactive ? 'NON-AKTIF' : 'AKTIF'}</span>
+                  <span class="emp-dup-match-tag">${matchTag}</span>
+                </div>
+                <div class="emp-dup-card-meta">
+                  <span>NID: <b>${esc(e.nid)}</b></span> •
+                  <span>Jabatan: <b>${esc(e.title || '-')}</b></span> •
+                  <span>Grup: <b>${esc(e.shift || '-')}</b></span>
+                </div>
+                <div class="emp-dup-card-comp">
+                  Perusahaan Saat Ini: <b>${esc(e.company || '-')}</b>
+                  ${compChanged ? `<span class="emp-dup-comp-diff">→ Form baru: ${esc(draftEmp.company)}</span>` : ''}
+                </div>
+              </div>
+            </div>`;
+        }).join('');
+
+        const picked = matches[selectedIdx]?.emp;
+        if (btnUse && picked) {
+          btnUse.textContent = isEmpInactive(picked)
+            ? '✅ Ya, Aktifkan & Gunakan Barcode Lama'
+            : '✅ Ya, Gunakan Data Ini (Tidak Buat Ulang)';
+        }
+      };
+
+      renderCards();
+
+      const onListClick = (ev) => {
+        const card = ev.target.closest('.emp-dup-card');
+        if (!card) return;
+        selectedIdx = Number(card.dataset.dupI) || 0;
+        renderCards();
+      };
+      listEl.addEventListener('click', onListClick);
+
+      if (btnNew) {
+        btnNew.classList.toggle('hidden', !!exactNidMatch);
+      }
+      if (noteEl) {
+        noteEl.textContent = exactNidMatch
+          ? 'Catatan: NID sudah digunakan oleh data di atas sehingga tidak bisa dibuat ganda. Pilih "Aktifkan & Gunakan" atau "Edit / Pindah Perusahaan".'
+          : 'Jika memang orang yang berbeda (kebetulan namanya sama dengan NID berbeda), klik "Bukan, Buat Baru".';
+      }
+
+      const cleanup = (result) => {
+        listEl.removeEventListener('click', onListClick);
+        btnUse?.removeEventListener('click', onUse);
+        btnEdit?.removeEventListener('click', onEdit);
+        btnNew?.removeEventListener('click', onNew);
+        btnCancel?.removeEventListener('click', onCancel);
+        btnX?.removeEventListener('click', onCancel);
+        dlg.removeEventListener('cancel', onDialogCancel);
+        if (dlg.open) dlg.close();
+        resolve(result);
+      };
+
+      const onUse = () => cleanup({ action: 'use_existing', match: matches[selectedIdx] });
+      const onEdit = () => cleanup({ action: 'edit_company', match: matches[selectedIdx] });
+      const onNew = () => cleanup({ action: 'create_new' });
+      const onCancel = () => cleanup({ action: 'cancel' });
+      const onDialogCancel = (ev) => { ev.preventDefault(); cleanup({ action: 'cancel' }); };
+
+      btnUse?.addEventListener('click', onUse);
+      btnEdit?.addEventListener('click', onEdit);
+      btnNew?.addEventListener('click', onNew);
+      btnCancel?.addEventListener('click', onCancel);
+      btnX?.addEventListener('click', onCancel);
+      dlg.addEventListener('cancel', onDialogCancel);
+
+      if (typeof dlg.showModal === 'function') dlg.showModal();
+      else dlg.setAttribute('open', 'open');
+    });
+  }
 
 
   // ===== Image Compression Utility =====
@@ -4260,11 +4449,65 @@ function fs(btnSel, targetSel) {
       return;
     }
 
-    if (editIdx >= 0) { employees[editIdx] = emp; }
-    else {
-      if (employees.some(e => e.nid == emp.nid)) {
-        alert('Data Gagal Disimpan!\n\nNID "' + emp.nid + '" sudah terdaftar.\n\nJika Anda bermaksud memperbarui foto atau data karyawan ini, silakan tutup kotak ini (x), lalu cari namanya di tabel, dan klik tombol EDIT (ikon pensil ✏️) di baris tersebut.');
-        return;
+    if (editIdx >= 0) {
+      employees[editIdx] = emp;
+    } else {
+      const dupInfo = findDuplicateEmployees(emp.nid, emp.name);
+      if (dupInfo.matches.length > 0) {
+        const choice = await openDuplicateChoiceModal(emp, dupInfo);
+        if (!choice || choice.action === 'cancel') return;
+
+        if (choice.action === 'use_existing' && choice.match) {
+          const existing = choice.match.emp;
+          const wasInactive = isEmpInactive(existing);
+          if (wasInactive) {
+            existing.status = 'Aktif';
+            save(LS_EMP, employees);
+            syncGlobals();
+            renderEmployees(true);
+            renderDashboard();
+            $('#empModal')?.close();
+            toast(`✅ ${existing.name} (${existing.nid}) diaktifkan kembali — barcode lama siap dipakai!`);
+            pushEmployee(existing).then(ok => {
+              if (ok) toast('✅ Status Aktif tersinkron ke server.');
+            });
+          } else {
+            $('#empModal')?.close();
+            toast(`ℹ️ Menggunakan data aktif ${existing.name} (${existing.nid}) — tidak perlu buat barcode ulang.`);
+          }
+          return;
+        }
+
+        if (choice.action === 'edit_company' && choice.match) {
+          const existing = choice.match.emp;
+          const existingIdx = choice.match.idx;
+          const typedCompany = emp.company;
+          // Buka data lama dalam mode Edit dengan status otomatis Aktif
+          editIdx = existingIdx;
+          $('#empModalTitle').textContent = t('modal_title_edit_emp');
+          $('#fNid').value = existing.nid || '';
+          $('#fName').value = existing.name || '';
+          $('#fTitle').value = existing.title || emp.title || '';
+          setCompanyUI(typedCompany || existing.company || '');
+          $('#fShift').value = (existing.shift && SHIFT_KEYS.includes(existing.shift)) ? existing.shift : (emp.shift || 'A');
+          if ($('#fStatus')) $('#fStatus').value = 'Aktif';
+          $('#fPhoto').value = existing.photo || '';
+          const dupBanner = document.getElementById('empDupInlineBanner');
+          if (dupBanner) {
+            dupBanner.innerHTML = `<div class="emp-dup-inline-text emp-dup-inline-info">✏️ <b>Mode Edit Data Lama (${esc(existing.nid)})</b> — Status otomatis diset ke <b>Aktif</b>. Silakan sesuaikan <b>Perusahaan</b> lalu klik <b>Simpan</b>.</div>`;
+            dupBanner.classList.remove('hidden');
+          }
+          // Fokus langsung ke kolom Perusahaan agar mudah diubah
+          const compFocusEl = $('#fCompanySel')?.value === 'OTHER' ? $('#fCompanyOther') : $('#fCompanySel');
+          if (compFocusEl) {
+            compFocusEl.focus();
+            compFocusEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          toast(`✏️ Silakan ubah nama perusahaan untuk ${existing.name}, lalu klik Simpan.`);
+          return;
+        }
+
+        // choice.action === 'create_new' -> lanjut simpan sebagai karyawan baru (NID berbeda)
       }
       employees.push(emp);
     }

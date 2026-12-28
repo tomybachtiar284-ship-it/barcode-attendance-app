@@ -14074,6 +14074,275 @@ dialog.dormant-modal::backdrop {
   }
 }
 
+/* ============================================================================
+   AREA 29: SMART DUPLICATE EMPLOYEE MODAL & INLINE HINT
+   ========================================================================== */
+.emp-dup-inline {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1.5px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.emp-dup-inline.hidden {
+  display: none !important;
+}
+
+.emp-dup-inline-info {
+  color: #003a6b;
+}
+
+.emp-dup-inline:has(.emp-dup-inline-info) {
+  background: #eff6ff;
+  border-color: #00aeef;
+}
+
+dialog.emp-dup-modal {
+  padding: 0;
+  border: 1.5px solid #f59e0b;
+  border-radius: 18px;
+  width: min(620px, 94vw);
+  max-width: 94vw;
+  max-height: 88vh;
+  overflow: hidden;
+  box-shadow: 0 26px 68px rgba(0, 20, 44, 0.38);
+}
+
+dialog.emp-dup-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.emp-dup-modal::backdrop {
+  background: rgba(0, 20, 44, 0.58);
+}
+
+.emp-dup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 18px;
+  background: linear-gradient(125deg, #001c3a 0%, #003a6b 68%, #005b96 100%);
+  color: #ffffff;
+  border-bottom: 3px solid #ffd100;
+}
+
+.emp-dup-head-copy h3 {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.emp-dup-head-copy p {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  color: rgba(224, 242, 254, 0.9);
+}
+
+.emp-dup-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 1.2rem;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.emp-dup-body {
+  padding: 14px 18px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  background: #f8fbfe;
+}
+
+.emp-dup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.emp-dup-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 13px;
+  border-radius: 13px;
+  background: #ffffff;
+  border: 1.5px solid #d7e4f0;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.emp-dup-card.is-selected {
+  border-color: #00aeef;
+  background: #f0f9ff;
+  box-shadow: 0 4px 14px rgba(0, 174, 239, 0.14);
+}
+
+dialog.emp-dup-modal .emp-dup-card input[type="radio"] {
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  max-width: 18px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  flex: 0 0 18px !important;
+  accent-color: #003a6b;
+  cursor: pointer;
+}
+
+.emp-dup-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: #e0f2fe;
+  color: #003a6b;
+  font-weight: 800;
+  font-size: 0.9rem;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background-size: cover;
+  background-position: center 20%;
+  border: 2px solid #bae6fd;
+}
+
+.emp-dup-card-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.emp-dup-card-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.emp-dup-card-top strong {
+  font-size: 0.92rem;
+  color: #002347;
+}
+
+.emp-dup-status {
+  font-size: 0.64rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.emp-dup-status.st-active {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.emp-dup-status.st-inactive {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.emp-dup-match-tag {
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.emp-dup-card-meta {
+  font-size: 0.76rem;
+  color: #475569;
+}
+
+.emp-dup-card-comp {
+  font-size: 0.78rem;
+  color: #003a6b;
+}
+
+.emp-dup-comp-diff {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-weight: 700;
+  font-size: 0.72rem;
+}
+
+.emp-dup-note {
+  margin-top: 10px;
+  font-size: 0.75rem;
+  color: #5a7189;
+  line-height: 1.4;
+}
+
+.emp-dup-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 12px 18px 14px;
+  background: #ffffff;
+  border-top: 1px solid #dce8f4;
+}
+
+.emp-dup-btn-primary {
+  grid-column: 1 / -1;
+  background: linear-gradient(135deg, #003a6b 0%, #059669 100%) !important;
+  color: #ffffff !important;
+  font-weight: 800;
+  padding: 10px 14px !important;
+  justify-content: center;
+}
+
+.emp-dup-btn-amber {
+  grid-column: 1 / -1;
+  background: #fffbeb !important;
+  color: #92400e !important;
+  border: 1.5px solid #f59e0b !important;
+  font-weight: 800;
+  padding: 9px 14px !important;
+  justify-content: center;
+}
+
+.emp-dup-btn-amber:hover {
+  background: #fef3c7 !important;
+}
+
+.emp-dup-btn-outline {
+  background: #f1f5f9 !important;
+  color: #1e293b !important;
+  border: 1px solid #cbd5e1 !important;
+  font-weight: 700;
+  justify-content: center;
+}
+
+.emp-dup-btn-outline.hidden {
+  display: none !important;
+}
+
+@media (max-width: 600px) {
+  .emp-dup-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 
 
 
